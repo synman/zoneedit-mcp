@@ -23,6 +23,7 @@ PLANTED_SEED = "JBSWY3DPEHPK3PXP"
 HOME = "https://cp.zoneedit.com/manage/home/"
 TFA = "https://cp.zoneedit.com/tfa.php"
 LOGIN_ERR = "https://cp.zoneedit.com/login.php?err=1"
+PASS_RESET = "https://cp.zoneedit.com/pass_reset.php"
 NOW = 1_000_000_010.0          # 20 s into a 30 s step: 10 s left, enough for a code without a wait
 
 
@@ -363,3 +364,27 @@ def test_f_live_tool_list_declares_both_second_factor_tools():
     assert guarded_new == {"zoneedit_2fa_latch_clear"}
     assert "WRITE GUARD:" in latch.description
     assert "WRITE GUARD:" not in status.description
+
+
+# (f) the panel forces a password change after a good login (seen live 2026-12-02)
+
+def test_f_password_only_login_sent_to_pass_reset_names_it(harness, seed_calls):
+    harness.next_urls = [PASS_RESET]
+    assert t.selftest(runner=s.run) == {"ok": False, "error_type": "password_reset_required"}
+    assert s._BLOCKED_UNTIL == 0.0       # the login succeeded, so nothing latches
+    assert seed_calls == []
+    assert (harness.launches, harness.closed) == (1, 1)
+
+
+def test_f2_code_page_then_pass_reset_names_it_after_the_answer(harness, seed_calls):
+    harness.next_urls = [TFA, PASS_RESET]
+    assert t.selftest(runner=s.run) == {"ok": False, "error_type": "password_reset_required"}
+    assert s.second_factor_state()["last_second_factor"] == "answered"
+    assert s._BLOCKED_UNTIL == 0.0
+    assert len([e for e in harness.page.events if e[0] == "fill" and e[1] == s.CODE_INPUT]) == 1
+
+
+def test_f3_a_read_tool_raises_the_named_error_not_a_timeout(harness):
+    harness.next_urls = [PASS_RESET]
+    with pytest.raises(s.PasswordResetRequired):
+        s.run(_read_url)

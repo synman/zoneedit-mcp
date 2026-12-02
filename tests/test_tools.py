@@ -117,6 +117,11 @@ def test_selftest_second_factor():
         "ok": False, "error_type": "second_factor_required"}
 
 
+def test_selftest_password_reset_required():
+    assert t.selftest(runner=_raise(s.PasswordResetRequired())) == {
+        "ok": False, "error_type": "password_reset_required"}
+
+
 def test_selftest_login_failed():
     assert t.selftest(runner=_raise(s.LoginFailed())) == {
         "ok": False, "error_type": "login_failed"}

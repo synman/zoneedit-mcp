@@ -27,6 +27,7 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
 )
 LOGIN_URL = "https://cp.zoneedit.com/login.php"
+PASSWORD_RESET_PATH = "/pass_reset.php"  # the panel's forced password change, seen live 2026-12-02
 DNS_HOME_URL = "https://cp.zoneedit.com/manage/domains/dns/"
 SETTLE_MS = 1600            # the add form re-renders this long after a type change (measured on the panel)
 MAX_SETTLE_TRIES = 3        # reads of one type's form before the type is listed as unsettled
@@ -73,6 +74,14 @@ class LoginFailed(Exception):
 
 class LoginLatched(Exception):
     """A recent login or second-factor failure blocks new attempts."""
+
+
+class PasswordResetRequired(Exception):
+    """The login passed, but the panel sent it to its forced password-reset page. The panel password must
+    be changed by hand in the panel and the vault entry updated; no tool changes it. Never latched: the
+    login itself succeeded."""
+
+    error_type = "password_reset_required"
 
 
 class SessionError(Exception):
@@ -457,6 +466,8 @@ def _login_and_second_factor(page: Any, user: str, password: str) -> None:
     except (LoginFailed, SecondFactorRejected):
         _BLOCKED_UNTIL = _clock() + LATCH_S
         raise
+    if PASSWORD_RESET_PATH in str(getattr(page, "url", "") or ""):
+        raise PasswordResetRequired()
 
 
 def second_factor_state() -> dict:
@@ -592,7 +603,7 @@ def _run_body(read: Callable[[Any], Any]) -> Any:
                 return read(page)
             finally:
                 browser.close()
-    except (SecondFactorRequired, LoginFailed, SecondFactorRejected, LoginLatched):
+    except (SecondFactorRequired, LoginFailed, SecondFactorRejected, LoginLatched, PasswordResetRequired):
         raise
     except Exception as ex:
         error_type = type(ex).__name__

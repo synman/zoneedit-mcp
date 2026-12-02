@@ -19,6 +19,7 @@ call, and a repeated failed login can lock the panel account. Report to the oper
 | `error_type` | Cause | Action |
 |--------------|-------|--------|
 | `login_failed` | The panel did not accept the login. | Stop. Check the vault credential against the panel by hand. Report to the operator before any further login. |
+| `password_reset_required` | The login and code passed, then the panel sent the browser to its forced password-change page (`pass_reset.php`). | Change the password by hand in the panel, store the new value in the main vault from your own terminal, then `vault sync`. Nothing latches; the next run logs in again. |
 | `second_factor_required` | The login reached the code page and no usable seed is in the vault. | Add or repair `zoneedit-panel-totp-seed`. Do not retry the login. |
 | `second_factor_rejected` | The one code submitted was not accepted. | Stop. The seed may be wrong, the clock of the machine running the server may be off, or the panel may have changed. Check the seed with the install guide section 2a, step 3, and the clock with `date -u +%s`. Report to the operator. |
 | `login_latched` | A login or code failure happened in the last 900 s. Nothing reached the panel. | Read the cause with `zoneedit_2fa_status`. Wait it out, or clear it with `zoneedit_2fa_latch_clear` only after the operator agrees. A restart also clears it. |

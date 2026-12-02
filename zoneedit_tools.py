@@ -9,6 +9,7 @@ from zoneedit_session import (
     DomainRequired,
     LoginFailed,
     LoginLatched,
+    PasswordResetRequired,
     SecondFactorRejected,
     SecondFactorRequired,
     UnknownDomain,
@@ -162,6 +163,8 @@ def selftest(domain: str = "", *, runner: Callable[[Callable[[Any], Any]], Any])
         return {"ok": False, "error_type": "login_failed"}
     except LoginLatched:
         return {"ok": False, "error_type": "login_latched"}
+    except PasswordResetRequired:
+        return {"ok": False, "error_type": "password_reset_required"}
     except Exception as ex:
         return {"ok": False, "error_type": safe_error(ex)}
     if isinstance(out, UnknownDomain):
