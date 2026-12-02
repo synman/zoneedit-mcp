@@ -1,5 +1,9 @@
-# zoneedit-mcp on its Docker host. Build and run from the deploy directory (the one beside this file):
-#   docker compose --env-file ./site.vars -f compose.yaml up -d --build
+# zoneedit-mcp on its Docker host, Shipyard registry flow. Changes from the local build it replaces:
+#   - The Shipyard release builds the image on the Ultra builder from a git archive of a commit and puts it in
+#     the Shipyard registry named by SHIPYARD_REGISTRY in site.vars. This file names that image and has no build: block.
+#   - Watchtower rolls this NAS container when `latest` moves.
+#   - Rollback: set image: to the previous dated release tag YYYY-MM-DD-HH_MM_SS, then up -d.
+#   - Run from the deploy directory (the one beside this file): docker compose --env-file ./site.vars -f compose.yaml up -d
 # Layout beside this file (all owned by DEPLOY_UID / DEPLOY_GID):
 #   site.vars              this deployment's site values (copy site.vars.example; no secret in it)
 #   zoneedit-mcp.env       ZONEEDIT_BEARER_SHA256=<sha256 of the shared token>, 0600; never the token
@@ -10,10 +14,7 @@
 # The port binds the host loopback only. The reverse proxy in front of it is the only LAN-facing path.
 services:
   zoneedit-mcp:
-    build:
-      context: ..
-      dockerfile: Dockerfile
-    image: zoneedit-mcp:local
+    image: ${SHIPYARD_REGISTRY:?set in site.vars}/zoneedit-mcp:latest
     container_name: zoneedit-mcp
     # Docker's default bridge: a proxy that admits only the LAN and that bridge
     # reaches the port. A compose network would need its own allow rule.
@@ -37,3 +38,14 @@ services:
       - ./vault-cli:/opt/vault-cli:ro
     ports:
       - "127.0.0.1:8768:8768"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8768), 5).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

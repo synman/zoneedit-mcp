@@ -79,8 +79,17 @@ def test_dockerfile_installs_dig_and_chrome_and_runs_as_non_root():
     assert re.search(r'^CMD \["python", "zoneedit_server.py"\]$', text, re.M)
 
 
-def test_compose_build_context_is_repo_root():
-    assert re.search(r"^\s*context:\s*\.\.\s*$", COMPOSE.read_text(), re.M)
+def test_compose_pulls_the_registry_image_with_no_build():
+    svc = yaml.safe_load(COMPOSE.read_text())["services"]["zoneedit-mcp"]
+    assert svc["image"] == "${SHIPYARD_REGISTRY:?set in site.vars}/zoneedit-mcp:latest"
+    assert "build" not in svc
+
+
+def test_compose_has_a_secretless_healthcheck_and_capped_logs():
+    svc = yaml.safe_load(COMPOSE.read_text())["services"]["zoneedit-mcp"]
+    hc = svc["healthcheck"]
+    assert hc["test"][0] == "CMD" and "8768" in hc["test"][-1]
+    assert svc["logging"] == {"driver": "json-file", "options": {"max-size": "10m", "max-file": "3"}}
 
 
 def test_site_example_admin_deploy_dir_is_the_compose_directory():

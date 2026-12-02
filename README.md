@@ -157,24 +157,27 @@ The version of record is `__version__` in `zoneedit_server.py`, plain semver `MA
 - **Bump with every change to a serving module** (the modules the Dockerfile copies into the image). New tool or new behaviour is MINOR, a fix is PATCH, a removed or renamed tool or a changed parameter or return shape is MAJOR. The owner judges each step. A docs-, test- or deploy-file-only change needs no bump.
 - **Gate:** `hooks/version_bump_gate.py` is a repo-local pre-commit hook that blocks a commit staging a serving file while `__version__` is unchanged against HEAD. Install it once per clone with `python3 hooks/version_bump_gate.py --install`.
 - **Commit subject ends with the version**, for example `Add update proof, 1.1.0`. There are no tags and no changelog; the commit is the release, and a push stays operator-gated.
-- **Read the running version back after every deploy:** POST an `initialize` to the container (loopback on the NAS) and check `serverInfo.version` equals `__version__` at the deployed commit. The image tag stays `zoneedit-mcp:local`.
+- **Read the running version back after every deploy:** POST an `initialize` to the container (loopback on the NAS) and check `serverInfo.version` equals `__version__` at the deployed commit. The image is `zoneedit-mcp:latest` in the Shipyard registry named by SHIPYARD_REGISTRY in site.vars.
 
 ## Deploy
 
 Files under `deploy/` and the root `Dockerfile` and `.dockerignore`. They hold no secret, and the
 container publishes loopback only (`127.0.0.1:8768`).
 
-- **Build:** copy `deploy/site.vars.example` to `deploy/site.vars` and fill it in, then
-  `docker compose --env-file ./site.vars -f compose.yaml up -d --build` from `deploy/`. The image
-  installs `dnsutils` (for `dig`) and Google Chrome (`patchright install --with-deps chrome`), and
-  runs as uid 10001 inside the image.
+- **Image (registry flow):** the Shipyard release builds the image on the Ultra builder from a git archive
+  of a commit and pushes it to the Shipyard registry named by SHIPYARD_REGISTRY in site.vars, as `zoneedit-mcp`, under a dated release tag
+  `YYYY-MM-DD-HH_MM_SS` and as `latest`. Compose never builds on the NAS: `deploy/compose.yaml` has no `build:`
+  block. Copy `deploy/site.vars.example` to `deploy/site.vars` and fill it in, then
+  `docker compose --env-file ./site.vars -f compose.yaml up -d` from `deploy/`. Watchtower rolls the NAS
+  container when `latest` moves. The image installs `dnsutils` (for `dig`) and Google Chrome
+  (`patchright install --with-deps chrome`), and runs as uid 10001 inside the image.
 - **NAS layout:** the repo-root files (`Dockerfile` and the eight modules) live in
   `/srv/zoneedit-mcp`. `compose.yaml`, `site.vars`, `zoneedit-mcp.env`, `vault/` and
   `vault-cli/` live in `/srv/zoneedit-mcp/deploy`. `ZONEEDIT_ADMIN_DEPLOY_DIR` is
   that `deploy` path, so `vault sync` writes `deploy/vault/`, which compose mounts at `/vault` (the dedicated vault is `/vault/zoneedit-mcp.vault` beside its key file). `vault-cli/`
   must hold `services/secrets.py` and `services/vault_secrets/`, because compose mounts it at
   `/opt/vault-cli` and reads `/opt/vault-cli/services/secrets.py`.
-- **Build time:** the Chrome layer took about 55 minutes on the NAS. Build with `--progress plain`.
+- **Build time:** the Chrome layer is the slow layer (about 55 minutes when it was built on the NAS). Builds now run on the Ultra builder through the Shipyard release, not on the NAS.
 - **Env file:** `deploy/zoneedit-mcp.env` (mode 0600) holds `ZONEEDIT_BEARER_SHA256=<sha256 of the shared
   token>`. Never the token itself.
 - **Vault sync:** `deploy/zoneedit_admin.py vault sync` rebuilds the NAS vault in `vault/` with only the
@@ -189,17 +192,17 @@ container publishes loopback only (`127.0.0.1:8768`).
 
 ## Runbook: redeploy after a change to a serving module
 
-**Scope.** Rebuild and restart the NAS container `zoneedit-mcp` with new code. The serving modules are the eight `zoneedit_*.py` files the Dockerfile copies. A docs- or test-only change needs no redeploy. A `Dockerfile` or `deploy/compose.yaml` change needs the rebuild but no version bump (they are not serving modules), so Verify 2 cannot show it took: rely on the image id in Verify 1. A restart cuts any tool call in flight, and a write cut after its final click ends `outcome: "unknown"`: confirm no write is running first, and read the zone after the restart if one was.
+**Scope.** Release a new image through Shipyard and restart the NAS container `zoneedit-mcp` on it. The serving modules are the eight `zoneedit_*.py` files the Dockerfile copies. A docs- or test-only change needs no redeploy. A `Dockerfile` or `deploy/compose.yaml` change needs a Shipyard release but no version bump (they are not serving modules), so Verify 2 cannot show it took: rely on the image id in Verify 1. A restart cuts any tool call in flight, and a write cut after its final click ends `outcome: "unknown"`: confirm no write is running first, and read the zone after the restart if one was.
 
 **Preflight.**
 1. Tests pass on the commit you mean to ship, `__version__` was bumped (the bump gate enforces it), and the tree is clean.
 2. Reach the NAS through the `nas-ssh` vault entry, one attempt (a failed attempt can lock the account, so make one attempt only): resolve its `ssh_cmd` inline, never print it. Every remote command needs `PATH=$PATH:/usr/local/bin` for `docker`.
-3. Compose names the image `zoneedit-mcp:local` (`deploy/compose.yaml`). Record the running state: `docker inspect -f '{{.Image}}' zoneedit-mcp` and the version a tokenless `initialize` reports.
-4. Keep a rollback copy (before step 1 below): `docker tag zoneedit-mcp:local zoneedit-mcp:prev`, and `cp -p` each module you are about to replace to `<module>.prev`.
+3. Compose names the image `zoneedit-mcp:latest` in the Shipyard registry named by SHIPYARD_REGISTRY in site.vars (`deploy/compose.yaml`). Record the running state: `docker inspect -f '{{.Image}}' zoneedit-mcp` and the version a tokenless `initialize` reports.
+4. Record the dated release tag of the running image as the rollback target (the label the previous release was published under, `YYYY-MM-DD-HH_MM_SS`).
 
 **Procedure.**
-1. Ship each changed module by writing it beside the old one and renaming over it, so a dropped connection never leaves a half file: `cat > .<module>.new && mv -f .<module>.new <module>` in `/srv/zoneedit-mcp`, with the file on stdin. Compare `sha256sum` on the NAS with the local file.
-2. From `/srv/zoneedit-mcp/deploy` run `docker compose --progress plain --env-file ./site.vars -f compose.yaml up -d --build`. With the Chrome layer cached it finishes in under a minute. If it starts rebuilding the apt or Chrome layer it takes about 55 minutes: let it finish, never kill it.
+1. Commit the change and run the Shipyard release for that commit. It builds the image on the Ultra builder and pushes it to the Shipyard registry named by SHIPYARD_REGISTRY in site.vars. Watchtower then rolls the NAS container when `latest` moves.
+2. If Watchtower has not rolled it, from `/srv/zoneedit-mcp/deploy` run `docker compose --progress plain --env-file ./site.vars -f compose.yaml up -d`. Compose pulls the image and recreates the container. Never kill a pull in progress.
 3. A change to `deploy/zoneedit-mcp.env` or `site.vars` needs the same `up -d`, because compose reads them when it creates the container.
 
 **Verify (all of these before saying it worked).**
@@ -213,14 +216,14 @@ container publishes loopback only (`127.0.0.1:8768`).
 
 **Failure branches.**
 - Any Verify step fails (version, sha256, image id, a tokenless call not refused, a `verify_endpoint.py` line not `ok`, `bulk_save_off` false, a `panel_total` that differs from the panel): do not report done. Roll back, then report the failing step to the operator.
-- Build fails: read the last 30 lines of the compose output, fix it in the repo and ship again; never hand-edit files on the NAS.
+- Release build fails: read the Shipyard release output, fix it in the repo and release again; never hand-edit files on the NAS.
 - Container loops with `refusing to start the HTTP mount`: `zoneedit-mcp.env` lost its `ZONEEDIT_BEARER_SHA256`. Restore the line from the shared token's hash source without printing it, then `up -d`.
 - `selftest` returns `login_failed`: stop and do not retry. A repeated failed login can lock the panel account, and the failure latches new logins for 900 s. Run `vault status` (on the machine that holds the main vault, with the three `ZONEEDIT_*` variables from [Environment](#environment)): `on_nas` false means run `vault sync`; `matches` false means the main-vault credential changed, so run `vault sync`. Report to the operator before any further login.
 - `selftest` returns `second_factor_required`: the login reached the code page but no usable seed is in the vault (`zoneedit-panel-totp-seed` missing or unreadable on the NAS). Run `vault status`; if the entry is absent, run `vault sync`. Do not retry the login. Report to the operator.
 - `selftest` returns `second_factor_rejected`: the one TOTP submit did not pass the code page. Stop and do not retry; the seed may be wrong or the panel may have changed. The server latches new attempts for 900 s. Report to the operator before any further login.
 - `selftest` returns `login_latched`: a login or second-factor failure happened in the last 900 s. Nothing reached the panel. Read the cause first with `zoneedit_2fa_status`. Wait out the latch, or clear it with `zoneedit_2fa_latch_clear` only after the operator agrees. A restart also clears it.
 - `selftest` or a read returns `RunDeadlineExceeded` or `RunBusy`: the run exceeded 150 s and its browser was killed, or another run held the browser for 170 s. Nothing is a credential failure. Wait a minute and try once. A confirmed write that ends `outcome: "unknown"` needs a zone read before any retry.
-- Roll back: `docker tag zoneedit-mcp:prev zoneedit-mcp:local`, restore each module with `mv -f <module>.prev <module>`, then `up -d` without `--build` (compose reuses the re-tagged `zoneedit-mcp:local`). Rerun Verify against the previous commit and image id: the version in Verify 2 and the checksums in Verify 4 are now the previous ones.
+- Roll back: set `image:` in `deploy/compose.yaml` to the previous dated release tag `zoneedit-mcp:YYYY-MM-DD-HH_MM_SS` in the Shipyard registry named by SHIPYARD_REGISTRY in site.vars (from preflight step 4), then `docker compose --env-file ./site.vars -f compose.yaml up -d`. Rerun Verify against the previous release: the version in Verify 2 is now the previous one. The checksums in Verify 4 are of the repo-root files on the NAS, which the image no longer reads, so they cannot prove what runs; use the image id in Verify 1.
 
 **Done.** Verify 1 to 7 all pass, the running version is recorded in the tracker's receipt, and the change is committed (a push still needs the operator's word).
 

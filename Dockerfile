@@ -1,5 +1,5 @@
 # zoneedit-mcp: streamable-HTTP MCP server with a headless Chrome for the ZoneEdit control panel.
-# Built from the repository root by deploy/compose.yaml (build context ..). The base image is pinned by
+# Built by the Shipyard release from a git archive of the commit, on the Ultra builder. The base image is pinned by
 # tag; the Python packages are pinned to the versions the code was developed against. No secret is
 # baked in or defaulted: the bearer hash comes from the env file and the panel credentials from the
 # dedicated vault, both supplied at run time.
