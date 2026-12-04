@@ -115,7 +115,7 @@ under [Environment](../README.md#environment).
 ## 3c. Run on the NAS in Docker
 
 Follow the README [Deploy](../README.md#deploy) section for the layout, `site.vars`, the env file and the vault
-sync. Redeploys follow the README runbook. The NAS never builds: it pulls the image the Shipyard release built on the Ultra builder.
+sync. Redeploys follow the README runbook. The NAS never builds: it pulls the image a release built off the host.
 
 ## 4. Check the install
 
