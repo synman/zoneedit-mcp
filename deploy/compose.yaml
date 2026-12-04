@@ -12,9 +12,6 @@
 #   vault-cli/        holds services/secrets.py and services/vault_secrets/, mounted read-only at
 #                          /opt/vault-cli (so the CLI path is vault-cli/services/secrets.py)
 # The port binds the host loopback only. The reverse proxy in front of it is the only LAN-facing path.
-# The project is named, never taken from this directory's name: two deploys in directories both called deploy
-# would otherwise share one compose project, and a down or --remove-orphans in either would remove the other.
-name: zoneedit-mcp
 services:
   zoneedit-mcp:
     image: ${SHIPYARD_REGISTRY:?set in site.vars}/zoneedit-mcp:latest
