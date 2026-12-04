@@ -168,7 +168,7 @@ container publishes loopback only (`127.0.0.1:8768`).
   of a commit and pushes it to the Shipyard registry named by SHIPYARD_REGISTRY in site.vars, as `zoneedit-mcp`, under a dated release tag
   `YYYY-MM-DD-HH_MM_SS` and as `latest`. Compose never builds on the NAS: `deploy/compose.yaml` has no `build:`
   block. Copy `deploy/site.vars.example` to `deploy/site.vars` and fill it in, then
-  `docker compose --env-file ./site.vars -f compose.yaml up -d` from `deploy/`. Watchtower rolls the NAS
+  `docker compose --env-file ./site.vars -f compose.yaml pull` and then `up -d` from `deploy/`. Watchtower rolls the NAS
   container when `latest` moves. The image installs `dnsutils` (for `dig`) and Google Chrome
   (`patchright install --with-deps chrome`), and runs as uid 10001 inside the image.
 - **NAS layout:** the repo-root files (`Dockerfile` and the eight modules) live in
@@ -198,11 +198,11 @@ container publishes loopback only (`127.0.0.1:8768`).
 1. Tests pass on the commit you mean to ship, `__version__` was bumped (the bump gate enforces it), and the tree is clean.
 2. Reach the NAS through the `nas-ssh` vault entry, one attempt (a failed attempt can lock the account, so make one attempt only): resolve its `ssh_cmd` inline, never print it. Every remote command needs `PATH=$PATH:/usr/local/bin` for `docker`.
 3. Compose names the image `zoneedit-mcp:latest` in the Shipyard registry named by SHIPYARD_REGISTRY in site.vars (`deploy/compose.yaml`). Record the running state: `docker inspect -f '{{.Image}}' zoneedit-mcp` and the version a tokenless `initialize` reports.
-4. Record the dated release tag of the running image as the rollback target (the label the previous release was published under, `YYYY-MM-DD-HH_MM_SS`).
+4. Record the dated release tag of the running image as the rollback target (`YYYY-MM-DD-HH_MM_SS`): find its dated label: `docker image inspect -f '{{json .RepoDigests}}' $(docker inspect -f '{{.Image}}' zoneedit-mcp)` prints `<registry>/zoneedit-mcp@sha256:<digest>`; the dated tag is the one in `curl -s https://<registry>/v2/zoneedit-mcp/tags/list` whose `Docker-Content-Digest` header (`curl -sI -H 'Accept: application/vnd.oci.image.index.v1+json' https://<registry>/v2/zoneedit-mcp/manifests/<tag>`) equals that digest.
 
 **Procedure.**
 1. Commit the change and run the Shipyard release for that commit. It builds the image on the Ultra builder and pushes it to the Shipyard registry named by SHIPYARD_REGISTRY in site.vars. Watchtower then rolls the NAS container when `latest` moves.
-2. If Watchtower has not rolled it, from `/srv/zoneedit-mcp/deploy` run `docker compose --progress plain --env-file ./site.vars -f compose.yaml up -d`. Compose pulls the image and recreates the container. Never kill a pull in progress.
+2. If Watchtower has not rolled it, from `/srv/zoneedit-mcp/deploy` run `docker compose --progress plain --env-file ./site.vars -f compose.yaml pull`, then the same with `up -d`. `up -d` alone reuses a `latest` already on the host, so the pull is what fetches the new release. Never kill a pull in progress.
 3. A change to `deploy/zoneedit-mcp.env` or `site.vars` needs the same `up -d`, because compose reads them when it creates the container.
 
 **Verify (all of these before saying it worked).**

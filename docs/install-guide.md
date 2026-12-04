@@ -115,7 +115,7 @@ under [Environment](../README.md#environment).
 ## 3c. Run on the NAS in Docker
 
 Follow the README [Deploy](../README.md#deploy) section for the layout, `site.vars`, the env file and the vault
-sync. Redeploys follow the README runbook. The first Chrome layer build takes about 55 minutes.
+sync. Redeploys follow the README runbook. The NAS never builds: it pulls the image the Shipyard release built on the Ultra builder.
 
 ## 4. Check the install
 
