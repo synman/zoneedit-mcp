@@ -85,6 +85,10 @@ def test_compose_pulls_the_registry_image_with_no_build():
     assert "build" not in svc
 
 
+def test_compose_names_its_own_project():
+    assert yaml.safe_load(COMPOSE.read_text())["name"] == "zoneedit-mcp"
+
+
 def test_compose_has_a_secretless_healthcheck_and_capped_logs():
     svc = yaml.safe_load(COMPOSE.read_text())["services"]["zoneedit-mcp"]
     hc = svc["healthcheck"]
