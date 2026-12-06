@@ -133,13 +133,13 @@ argument, logged, returned or echoed. The ZoneEdit code page was met and answere
 
 ```
 cd <path to this repo>
-PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -p no:xdist -q   # python3 must be 3.11 or newer
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q   # python3 must be 3.11 or newer
 ```
 
 The tests use the synthetic pages in `tests/fixtures/` (invented data on example.com, written for the tests) and fake runners. They need no network and
 no vault. Three files start a real Chrome (channel `chrome`, headless, every request aborted except the
 synthetic pages): `tests/test_clickpaths.py`, `tests/test_schema_dom.py` and `tests/test_dynamic_writes_dom.py`.
-They skip themselves when Chrome cannot launch. The full run takes about 2 minutes. For the fast offline run add
+They skip themselves when Chrome cannot launch. The suite runs in parallel by default (`-n auto --dist worksteal` in `pyproject.toml`, needs `pytest-xdist`). The full run takes about 26 seconds that way, and about 2 minutes 11 seconds with `-n 0` (483 passed, 1 xfailed both ways, measured 2026-12-06). For the fast offline run add
 `--ignore=tests/test_clickpaths.py --ignore=tests/test_schema_dom.py --ignore=tests/test_dynamic_writes_dom.py`
 (391 tests, about 10 seconds, measured 2026-11-02).
 

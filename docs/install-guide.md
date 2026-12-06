@@ -133,8 +133,10 @@ a repeated failed login can lock the panel account.
 ## 5. Run the tests
 
 ```
-PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -p no:xdist -q
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q
 ```
+
+The run is parallel by default and needs `pytest-xdist`. Add `-n 0` to run it in one process.
 
 The tests need no network and no vault. See the README [Running](../README.md#running) section for the fast
 offline run.

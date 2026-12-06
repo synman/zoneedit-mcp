@@ -12,7 +12,7 @@ requires-python = ">=3.11"
 dependencies = ["mcp>=1.26,<2", "patchright"]
 
 [project.optional-dependencies]
-test = ["pytest", "pyyaml"]
+test = ["pytest", "pytest-xdist", "pyyaml"]
 
 [project.scripts]
 zoneedit-mcp = "zoneedit_server:main"
@@ -23,3 +23,5 @@ py-modules = ["zoneedit_gate", "zoneedit_vault", "zoneedit_totp", "zoneedit_pane
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+# Spread the suite over every core, with work stealing for the slow Chrome tests. `-n 0` runs it in one process; `-p no:xdist` fails on these addopts.
+addopts = "-n auto --dist worksteal"
