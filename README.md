@@ -156,7 +156,7 @@ The version of record is `__version__` in `zoneedit_server.py`, plain semver `MA
 
 - **Bump with every change to a serving module** (the modules the Dockerfile copies into the image). New tool or new behaviour is MINOR, a fix is PATCH, a removed or renamed tool or a changed parameter or return shape is MAJOR. The owner judges each step. A docs-, test- or deploy-file-only change needs no bump.
 - **Gate:** `hooks/version_bump_gate.py` is a repo-local pre-commit hook that blocks a commit staging a serving file while `__version__` is unchanged against HEAD. Install it once per clone with `python3 hooks/version_bump_gate.py --install`.
-- **Commit subject ends with the version**, for example `Add update proof, 1.1.0`. There are no tags and no changelog; the commit is the version of record, and a push stays operator-gated.
+- **Commit subject ends with the version**, for example `Add update proof, 1.1.0`. There are no tags and no changelog; the commit is the version of record. A push needs no operator word; the pusher owns its floor: commit gate passed, green tip, fast-forward, reviewed SHA (isaac `git-policy.md` — Commit and Push).
 - **Read the running version back after every deploy:** POST an `initialize` to the container (loopback on the NAS) and check `serverInfo.version` equals `__version__` at the deployed commit. The image is `zoneedit-mcp:latest` in the Shipyard registry named by SHIPYARD_REGISTRY in site.vars.
 
 ## Deploy
@@ -228,6 +228,6 @@ container publishes loopback only (`127.0.0.1:8768`).
 - `selftest` or a read returns `RunDeadlineExceeded` or `RunBusy`: the run exceeded 150 s and its browser was killed, or another run held the browser for 170 s. Nothing is a credential failure. Wait a minute and try once. A confirmed write that ends `outcome: "unknown"` needs a zone read before any retry.
 - Roll back: if the compose file also changed, first copy the previous one back from git (`git show <previous commit>:deploy/compose.yaml`) the way Procedure step 1 copies. Then move `latest` back to the dated tag from preflight step 3, off the host: `skopeo copy --multi-arch all docker://<registry>/zoneedit-mcp:<previous label> docker://<registry>/zoneedit-mcp:latest`. Watchtower rolls the container back within about a minute. If the compose file changed, recreate after that roll (Procedure step 3), once Verify 4 shows the previous digest. The next release moves `latest` forward again. Rerun Verify against the previous release: the version in Verify 2 is the previous one, and Verify 4 compares against the previous tag.
 
-**Done.** Verify 1 to 7 all pass, the running version is recorded in the tracker's receipt, and the change is committed (a push still needs the operator's word).
+**Done.** Verify 1 to 7 all pass, the running version is recorded in the tracker's receipt, and the change is committed and pushed (a push needs no operator word; the pusher owns its floor: commit gate passed, green tip, fast-forward, reviewed SHA).
 
 **Update this section when** the Dockerfile COPY list, `deploy/compose.yaml`, the NAS directory layout, the proxy rule or the verification tools change. `tests/test_deploy.py` pins the Dockerfile and compose facts this section relies on.
