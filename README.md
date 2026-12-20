@@ -156,7 +156,7 @@ The version of record is `__version__` in `zoneedit_server.py`, plain semver `MA
 
 - **Bump with every change to a serving module** (the modules the Dockerfile copies into the image). New tool or new behaviour is MINOR, a fix is PATCH, a removed or renamed tool or a changed parameter or return shape is MAJOR. The owner judges each step. A docs-, test- or deploy-file-only change needs no bump.
 - **Gate:** `hooks/version_bump_gate.py` is a repo-local pre-commit hook that blocks a commit staging a serving file while `__version__` is unchanged against HEAD. Install it once per clone with `python3 hooks/version_bump_gate.py --install`.
-- **Commit subject ends with the version**, for example `Add update proof, 1.1.0`. There are no tags and no changelog; the commit is the version of record. A push needs no operator word; the pusher owns its floor: commit gate passed, green tip, fast-forward, reviewed SHA (isaac `git-policy.md` — Commit and Push).
+- **Commit subject ends with the version**, for example `Add update proof, 1.1.0`. There are no tags and no changelog; the commit is the version of record. A push needs no operator word; the pusher owns its floor: commit gate passed, green tip, fast-forward, reviewed SHA.
 - **Read the running version back after every deploy:** POST an `initialize` to the container (loopback on the NAS) and check `serverInfo.version` equals `__version__` at the deployed commit. The image is `zoneedit-mcp:latest` in the Shipyard registry named by SHIPYARD_REGISTRY in site.vars.
 
 ## Deploy
