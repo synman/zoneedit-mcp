@@ -27,7 +27,8 @@ THIS = Path(__file__).resolve()
 
 # Third-party import names, by where they are used. The bridges need fastmcp and httpx.
 THIRD_PARTY = {"mcp", "patchright", "playwright", "starlette", "uvicorn", "httpx", "pydantic", "anyio", "websockets", "cryptography", "yaml", "cv2", "numpy", "PIL"}
-TESTS_THIRD_PARTY = THIRD_PARTY | {"pytest"}
+# httpx2 is the HTTP client the mcp 2.x package itself requires; the protocol tests hand it one.
+TESTS_THIRD_PARTY = THIRD_PARTY | {"pytest", "httpx2"}
 
 _W = [
     "is" + "aac", "claude-" + "is" + "aac", "kb" + "_get", "kb" + "_store", "kb" + "_search", "whis" + "per",
