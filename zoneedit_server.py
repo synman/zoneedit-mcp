@@ -17,7 +17,7 @@ import os
 import sys
 from typing import Annotated
 
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
 
@@ -27,17 +27,16 @@ from zoneedit_gate import (
     HASH_ENV,
     TRANSPORT_ENV,
     BearerContextMiddleware,
-    GatedFastMCP,
+    GatedMCPServer,
     configure_call_log,
     configured_hash,
     is_stdio_transport,
 )
 
 # This app's version-of-record, semver, bumped by hand with every change to a serving module
-# (hooks/version_bump_gate.py enforces the bump). FastMCP takes no version= kwarg; the lowlevel
-# Server's version is what initialize reports, so build_server sets it. Never derive it from a
-# library or package metadata.
-__version__ = "1.9.3"
+# (hooks/version_bump_gate.py enforces the bump). build_server passes it as MCPServer(version=...),
+# which is what initialize reports. Never derive it from a library or package metadata.
+__version__ = "1.10.0"
 
 DEFAULT_BIND_HOST = "127.0.0.1"
 DEFAULT_PORT = 8768
@@ -67,11 +66,11 @@ INSTRUCTIONS = (
 )
 
 
-def build_server() -> GatedFastMCP:
-    """Construct a fresh gated, stateless FastMCP with no tools registered."""
-    server = GatedFastMCP("zoneedit-mcp", instructions=INSTRUCTIONS, stateless_http=True)
-    server._mcp_server.version = __version__
-    return server
+def build_server() -> GatedMCPServer:
+    """Construct a fresh gated MCPServer with no tools registered."""
+    # subscriptions=False: no subscriptions/listen, a long-lived stream the 1.x port never had.
+    return GatedMCPServer("zoneedit-mcp", instructions=INSTRUCTIONS, version=__version__,
+                          subscriptions=False)
 
 
 async def zoneedit_records(
@@ -420,7 +419,7 @@ async def zoneedit_record_delete(
         raise ToolError(f"zoneedit_record_delete failed: {zoneedit_tools.safe_error(ex)}") from None
 
 
-def register_tools(server: GatedFastMCP) -> GatedFastMCP:
+def register_tools(server: GatedMCPServer) -> GatedMCPServer:
     """Register the two read tools and the three write tools on ``server``."""
     server.tool(
         name="zoneedit_records",
@@ -484,7 +483,7 @@ def _allowed_hosts(extra: str) -> tuple[list[str], list[str]]:
     return hosts, origins
 
 
-def build_http_app(server: GatedFastMCP, extra_hosts: str = ""):
+def build_http_app(server: GatedMCPServer, extra_hosts: str = ""):
     """The bearer-recording middleware around streamable_http_app(). Fails closed on stdio."""
     if is_stdio_transport():
         raise RuntimeError(
@@ -492,10 +491,13 @@ def build_http_app(server: GatedFastMCP, extra_hosts: str = ""):
             "the stdio skip would leave the mount ungated (fail closed)"
         )
     hosts, origins = _allowed_hosts(extra_hosts)
-    server.settings.transport_security = TransportSecuritySettings(
+    # An explicit transport_security wins over the SDK's loopback-only default for host.
+    security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True, allowed_hosts=hosts, allowed_origins=origins
     )
-    return BearerContextMiddleware(server.streamable_http_app())
+    return BearerContextMiddleware(
+        server.streamable_http_app(stateless_http=True, transport_security=security)
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -519,12 +521,10 @@ def main(argv: list[str] | None = None) -> int:
 
     import uvicorn
 
-    mcp.settings.host = os.environ.get("ZONEEDIT_BIND_HOST", DEFAULT_BIND_HOST)
-    mcp.settings.port = int(os.environ.get("ZONEEDIT_PORT", DEFAULT_PORT))
+    host = os.environ.get("ZONEEDIT_BIND_HOST", DEFAULT_BIND_HOST)
+    port = int(os.environ.get("ZONEEDIT_PORT", DEFAULT_PORT))
     app = build_http_app(mcp, os.environ.get("ZONEEDIT_ALLOWED_HOSTS", ""))
-    uvicorn.Server(
-        uvicorn.Config(app, host=mcp.settings.host, port=mcp.settings.port, log_level="info")
-    ).run()
+    uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="info")).run()
     return 0
 
 

@@ -160,11 +160,11 @@ def test_live_server_lists_read_and_write_tools():
     assert get(tools["zoneedit_schema"].annotations, "title") == "ZoneEdit Record Schema"
     for name in ("zoneedit_records", "zoneedit_selftest", "zoneedit_2fa_status",
                  "zoneedit_domains", "zoneedit_schema"):
-        assert get(tools[name].annotations, "readOnlyHint") is True
+        assert get(tools[name].annotations, "read_only_hint") is True
     for name in ("zoneedit_record_add", "zoneedit_record_update", "zoneedit_record_delete",
                  "zoneedit_2fa_latch_clear"):
         assert get(tools[name].annotations, "title").startswith("ZoneEdit ")
-        assert get(tools[name].annotations, "readOnlyHint") is False
+        assert get(tools[name].annotations, "read_only_hint") is False
 
 
 def test_host_filter_is_exact_equality_on_fixture():

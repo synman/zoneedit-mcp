@@ -18,7 +18,7 @@ RUN apt-get update \
 # cryptography is for the mounted vault CLI (secrets.py), which zoneedit_vault runs as a child.
 # The patchright chrome installer places Google Chrome stable system-wide; zoneedit_session launches
 # channel="chrome" against it. The apt lists are removed in the same layer.
-RUN pip install --no-cache-dir "mcp==1.26.0" "patchright==1.64.3" "cryptography==46.0.3" \
+RUN pip install --no-cache-dir "mcp==2.4.0" "patchright==1.64.3" "cryptography==46.0.3" \
     && patchright install --with-deps chrome \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 zoneedit

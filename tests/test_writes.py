@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 
 import zoneedit_server as srv
 import zoneedit_session as s
@@ -628,17 +628,17 @@ def test_nine_tools_listed_with_write_annotations():
         annotations = tools[name].annotations
         titles.append(_annotation(annotations, "title"))
         assert _annotation(annotations, "title") == title
-        assert _annotation(annotations, "readOnlyHint") is False
-        assert _annotation(annotations, "destructiveHint") is destructive
-        assert _annotation(annotations, "idempotentHint") is False
-        assert _annotation(annotations, "openWorldHint") is True
+        assert _annotation(annotations, "read_only_hint") is False
+        assert _annotation(annotations, "destructive_hint") is destructive
+        assert _annotation(annotations, "idempotent_hint") is False
+        assert _annotation(annotations, "open_world_hint") is True
     for name in ("zoneedit_records", "zoneedit_selftest", "zoneedit_2fa_status",
                  "zoneedit_domains", "zoneedit_schema"):
         titles.append(_annotation(tools[name].annotations, "title"))
-        assert _annotation(tools[name].annotations, "readOnlyHint") is True
+        assert _annotation(tools[name].annotations, "read_only_hint") is True
         assert _annotation(tools[name].annotations, "title").startswith("ZoneEdit ")
     titles.append(_annotation(tools["zoneedit_2fa_latch_clear"].annotations, "title"))
-    assert _annotation(tools["zoneedit_2fa_latch_clear"].annotations, "readOnlyHint") is False
+    assert _annotation(tools["zoneedit_2fa_latch_clear"].annotations, "read_only_hint") is False
     assert len(set(titles)) == 9
 
 
@@ -1281,13 +1281,13 @@ def test_tool_delete_by_hash_previews_without_a_content_argument(monkeypatch):
 
 def test_server_write_tools_take_fields_and_hash_with_empty_defaults():
     tools = {tool.name: tool for tool in asyncio.run(srv.mcp.list_tools())}
-    add_props = tools["zoneedit_record_add"].inputSchema["properties"]
-    update_props = tools["zoneedit_record_update"].inputSchema["properties"]
-    delete_props = tools["zoneedit_record_delete"].inputSchema["properties"]
+    add_props = tools["zoneedit_record_add"].input_schema["properties"]
+    update_props = tools["zoneedit_record_update"].input_schema["properties"]
+    delete_props = tools["zoneedit_record_delete"].input_schema["properties"]
     assert "fields" in add_props and "fields" in update_props
     assert "expect_hash" in update_props and "expect_hash" in delete_props
-    assert "content" not in tools["zoneedit_record_add"].inputSchema.get("required", [])
-    assert "expect_content" not in tools["zoneedit_record_delete"].inputSchema.get("required", [])
+    assert "content" not in tools["zoneedit_record_add"].input_schema.get("required", [])
+    assert "expect_content" not in tools["zoneedit_record_delete"].input_schema.get("required", [])
 
 
 def test_select_chooses_by_value_attribute_before_option_text():

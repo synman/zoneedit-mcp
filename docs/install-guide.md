@@ -8,7 +8,7 @@ what they all need and the two local runs. Terms are in the [glossary](glossary.
 
 - Python 3.11 or newer.
 - Google Chrome stable. Patchright drives it headless (`channel="chrome"`).
-- The Python packages `mcp` (1.26 or newer, below 2) and `patchright`. The image pins `mcp==1.26.0` and
+- The Python packages `mcp` (2.4 or newer, below 3) and `patchright`. The image pins `mcp==2.4.0` and
   `patchright==1.64.3`.
 - A vault CLI script. The server runs `python <cli> get <entry>` and reads the value from stdout, raw or as
   JSON. Any script with that contract works, and the author's own vault CLI is not published.
@@ -21,7 +21,7 @@ what they all need and the two local runs. Terms are in the [glossary](glossary.
 ```
 cd <path to this repo>
 python3 -m venv .venv && . .venv/bin/activate
-pip install "mcp>=1.26,<2" patchright
+pip install "mcp>=2.4,<3" patchright
 patchright install chrome
 ```
 

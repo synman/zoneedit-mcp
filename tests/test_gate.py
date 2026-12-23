@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 
 import pytest
-from mcp.server.fastmcp.exceptions import ResourceError, ToolError
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 
 import zoneedit_gate as g
 
@@ -49,31 +49,31 @@ def test_right_bearer_passes():
 
 
 def test_right_bearer_passes_gate(verified):
-    server = g.GatedFastMCP("t")
+    server = g.GatedMCPServer("t")
     server._require_bearer()
 
 
 def test_unverified_call_tool_refused():
-    server = g.GatedFastMCP("t")
+    server = g.GatedMCPServer("t")
     with pytest.raises(ToolError):
         asyncio.run(server.call_tool("zoneedit_selftest", {}))
 
 
 def test_unverified_read_resource_refused():
-    server = g.GatedFastMCP("t")
+    server = g.GatedMCPServer("t")
     with pytest.raises(ResourceError):
         asyncio.run(server.read_resource("zoneedit://x"))
 
 
 def test_explicit_stdio_passes_gate(monkeypatch):
     monkeypatch.setenv(g.TRANSPORT_ENV, "stdio")
-    g.GatedFastMCP("t")._require_bearer()
+    g.GatedMCPServer("t")._require_bearer()
 
 
 def test_unknown_transport_value_is_gated(monkeypatch):
     monkeypatch.setenv(g.TRANSPORT_ENV, "websocket")
     with pytest.raises(ToolError):
-        g.GatedFastMCP("t")._require_bearer()
+        g.GatedMCPServer("t")._require_bearer()
 
 
 def _run_middleware(header: bytes | None):

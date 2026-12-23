@@ -4,7 +4,7 @@ Invariants:
 
 1. The HTTP layer rejects nothing. ``BearerContextMiddleware`` only records whether the presented
    bearer verified; every request reaches the MCP session manager unchanged.
-2. The gate lives in the tool-dispatch wrapper (``GatedFastMCP.call_tool``), evaluated per call.
+2. The gate lives in the tool-dispatch wrapper (``GatedMCPServer.call_tool``), evaluated per call.
    Every tool call, reads included, needs the bearer.
 3. Refusal is an MCP tool error (``ToolError`` -> ``isError: true``), never an HTTP status code.
 4. The transport is checked explicitly. Only an explicit ``ZONEEDIT_TRANSPORT=stdio`` skips the
@@ -25,8 +25,10 @@ import re
 import sys
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ResourceError, ToolError
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
+from mcp.shared.exceptions import MCPError
+from mcp.types import INVALID_REQUEST
 
 HASH_ENV = "ZONEEDIT_BEARER_SHA256"
 TRANSPORT_ENV = "ZONEEDIT_TRANSPORT"
@@ -37,7 +39,7 @@ _HEX64 = re.compile(r"[0-9a-f]{64}")
 
 # One record per call that passed the gate: tool name and principal name, nothing else.
 call_log = logging.getLogger("zoneedit_mcp.calls")
-# The tool name is client-supplied and is logged before FastMCP validates it, so only a plain
+# The tool name is client-supplied and is logged before MCPServer validates it, so only a plain
 # identifier is written; anything else is replaced.
 _LOGGABLE_NAME = re.compile(r"[A-Za-z0-9_.\-]{1,64}")
 
@@ -78,6 +80,8 @@ def configure_call_log() -> None:
         handler.setFormatter(logging.Formatter("%(asctime)s %(name)s %(message)s"))
         call_log.addHandler(handler)
     call_log.setLevel(logging.INFO)
+    # The SDK's own INFO line quotes a tool's error text, which can echo a refused argument.
+    logging.getLogger("mcp.server.mcpserver.server").setLevel(logging.WARNING)
 
 
 def is_stdio_transport() -> bool:
@@ -121,19 +125,19 @@ _REFUSAL = (
 )
 
 
-class GatedFastMCP(FastMCP):
-    """FastMCP whose every dispatch (tools, resources and prompts) passes the bearer gate."""
+class GatedMCPServer(MCPServer):
+    """MCPServer whose every dispatch (tools, resources and prompts) passes the bearer gate."""
 
     def _require_bearer(self) -> None:
         # Fail closed: stdio is the only ungated transport, and only when set explicitly.
         if not is_stdio_transport() and not _bearer_verified.get():
             raise ToolError(_REFUSAL)
 
-    async def call_tool(self, name: str, arguments: dict[str, Any]):
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None):
         self._require_bearer()
         logged = name if _LOGGABLE_NAME.fullmatch(name) else "<invalid-name>"
         call_log.info("tool=%s principal=%s", logged, _principal.get() or "stdio")
-        return await super().call_tool(name, arguments)
+        return await super().call_tool(name, arguments, context=context)
 
     async def read_resource(self, *args: Any, **kwargs: Any):
         if not is_stdio_transport() and not _bearer_verified.get():
@@ -141,7 +145,7 @@ class GatedFastMCP(FastMCP):
         return await super().read_resource(*args, **kwargs)
 
     async def get_prompt(self, *args: Any, **kwargs: Any):
-        # FastMCP surfaces a ValueError from get_prompt as an error result.
+        # A protocol error carries the refusal text to the client, not "Internal server error".
         if not is_stdio_transport() and not _bearer_verified.get():
-            raise ValueError(_REFUSAL)
+            raise MCPError(code=INVALID_REQUEST, message=_REFUSAL)
         return await super().get_prompt(*args, **kwargs)

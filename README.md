@@ -83,7 +83,7 @@ package this table does not name.
 | Dependency | Why |
 |---|---|
 | Python 3.11 or newer | The runtime. |
-| `mcp` (1.26 or newer, below 2) | The MCP server framework. Its HTTP stack brings `pydantic` and `uvicorn`, which the server also imports. |
+| `mcp` (2.4 or newer, below 3) | The MCP server framework (SDK v2, `MCPServer`, spec 2026-07-28 and 2025 clients). Its HTTP stack brings `pydantic` and `uvicorn`, which the server also imports. |
 | `patchright` | Drives the browser. |
 | Google Chrome stable | The browser `patchright` runs headless, with `channel="chrome"`. |
 | `dig` from the DNS utilities (optional) | Reads the zone's own name servers after a write. Without it the write still verifies and the readback reports `dig_unavailable`. |
@@ -120,8 +120,8 @@ argument, logged, returned or echoed. The ZoneEdit code page was met and answere
 - `zoneedit_session.py`: the only Patchright importer; login, the one second-factor answer, the failure latch, pagination, the domain list and domain open (`read_domains`, `open_domain`), the schema reads (`schema_open`, `read_schema`), browser lifecycle, the run deadline and the kill of a stuck run's browser processes.
 - `zoneedit_tools.py`: `records`, `domains`, `schema`, `selftest`, `twofa_status`, `twofa_latch_clear` and the three write wrappers as plain functions over a runner.
 - `zoneedit_writes.py`: write plan rules (pure), panel page actions, re-read verification and DNS read-back.
-- `zoneedit_server.py`: FastMCP assembly, tool registration, HTTP and stdio startup.
-- `deploy/verify_endpoint.py`: tokenless liveness check of a mount (bare GET 406, `serverInfo`, tool count, gate refusal). `tests/test_verify_endpoint.py` pins its constants to the server.
+- `zoneedit_server.py`: MCPServer assembly, tool registration, HTTP and stdio startup.
+- `deploy/verify_endpoint.py`: tokenless liveness check of a mount (bare GET 405, `serverInfo`, tool count, gate refusal). `tests/test_verify_endpoint.py` pins its constants to the server.
 - `tests/test_conformity.py`: conformity check on the tool list a client receives (`list_tools()`). Parameters are documented in the schema, not the docstring.
 - `tests/real_browser.py`: the shared offline real-Chrome fixtures. `tests/test_schema_dom.py` runs the domain and schema reads against a synthetic editor page whose type forms re-render after a delay.
 - `tests/test_clickpaths.py`: the shipped add, update, delete and pagination steps against the synthetic test pages in a real headless Chrome with the network off. Small scripts in `tests/fixtures/*.html` stand in for the panel's own JavaScript. One strict `xfail` records that the add button scan takes the last match.
@@ -152,11 +152,11 @@ ZONEEDIT_BEARER_SHA256=<sha256 of the token> ZONEEDIT_SECRETS_CLI=<path to secre
 
 ## Versioning
 
-The version of record is `__version__` in `zoneedit_server.py`, plain semver `MAJOR.MINOR.PATCH`, and `pyproject.toml` carries the same string. `build_server` sets it on the low-level server, so `initialize` reports it as `serverInfo.version` (the SDK would otherwise report its own version). It is never derived from a library or package metadata.
+The version of record is `__version__` in `zoneedit_server.py`, plain semver `MAJOR.MINOR.PATCH`, and `pyproject.toml` carries the same string. `build_server` passes it to `MCPServer(version=...)`, so `initialize` reports it as `serverInfo.version` (the SDK would otherwise report its own version). It is never derived from a library or package metadata.
 
 - **Bump with every change to a serving module** (the modules the Dockerfile copies into the image). New tool or new behaviour is MINOR, a fix is PATCH, a removed or renamed tool or a changed parameter or return shape is MAJOR. The owner judges each step. A docs-, test- or deploy-file-only change needs no bump.
 - **Gate:** `hooks/version_bump_gate.py` is a repo-local pre-commit hook that blocks a commit staging a serving file while `__version__` is unchanged against HEAD. Install it once per clone with `python3 hooks/version_bump_gate.py --install`.
-- **Commit subject ends with the version**, for example `Add update proof, 1.1.0`. There are no tags and no changelog; the commit is the version of record. A push needs no operator word; the pusher owns its floor: commit gate passed, green tip, fast-forward, reviewed SHA.
+- **Commit subject ends with the version**, for example `Add update proof, 1.1.0`. There is no changelog; the commit is the version of record. The one tag, `v1.9.3-last-mcp-sdk-v1`, marks the last commit that runs on mcp 1.x. A push needs no operator word; the pusher owns its floor: commit gate passed, green tip, fast-forward, reviewed SHA.
 - **Read the running version back after every deploy:** POST an `initialize` to the container (loopback on the NAS) and check `serverInfo.version` equals `__version__` at the deployed commit. The image is `zoneedit-mcp:latest` in the Shipyard registry named by SHIPYARD_REGISTRY in site.vars.
 
 ## Deploy
@@ -214,7 +214,7 @@ container publishes loopback only (`127.0.0.1:8768`).
 3. A tokenless `tools/call` of `zoneedit_records` returns an `isError` result saying the call was refused and nothing ran.
 4. After a release, the running image is the release: its RepoDigest (preflight step 3's first command) equals the `Docker-Content-Digest` of the dated tag you released. After a compose-only change, `docker inspect zoneedit-mcp` shows the changed setting instead.
 5. Through the registered client, call `zoneedit_selftest` once: `login` ok, `panel_total` equal to the live count, `bulk_save_off` true. The container log then shows `tool=zoneedit_selftest principal=shared`.
-6. From the repo on any LAN machine, run `python3 deploy/verify_endpoint.py`. It checks the public mount `https://zoneedit.example.net/mcp` with no bearer. Four lines must read `ok`: bare GET 406, `serverInfo` equal to `__version__`, 9 tools, tokenless call refused. A 404 means the proxy rule is gone and a 421 means a host mismatch. Pass a URL to check another mount.
+6. From the repo on any LAN machine, run `python3 deploy/verify_endpoint.py`. It checks the public mount `https://zoneedit.example.net/mcp` with no bearer. Four lines must read `ok`: bare GET 405, `serverInfo` equal to `__version__`, 9 tools, tokenless call refused. A 404 means the proxy rule is gone and a 421 means a host mismatch. Pass a URL to check another mount.
 7. On the machine that holds the main vault, from the repo, run `python3 deploy/zoneedit_admin.py vault status` (the three variables are in [Environment](#environment)): all three entries `on_nas` true and `matches` true.
 
 **Failure branches.**

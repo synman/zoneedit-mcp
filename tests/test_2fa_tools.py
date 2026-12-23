@@ -350,17 +350,17 @@ def test_f_live_tool_list_declares_both_second_factor_tools():
     tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
     status, latch = tools["zoneedit_2fa_status"], tools["zoneedit_2fa_latch_clear"]
     assert _ann(status.annotations, "title") == "ZoneEdit 2FA Status"
-    assert _ann(status.annotations, "readOnlyHint") is True
+    assert _ann(status.annotations, "read_only_hint") is True
     assert _ann(latch.annotations, "title") == "ZoneEdit Clear Login Latch"
-    assert _ann(latch.annotations, "readOnlyHint") is False
-    assert (status.inputSchema or {}).get("properties", {}) == {}
-    props = latch.inputSchema["properties"]
+    assert _ann(latch.annotations, "read_only_hint") is False
+    assert (status.input_schema or {}).get("properties", {}) == {}
+    props = latch.input_schema["properties"]
     assert set(props) == {"confirmed"}
     assert props["confirmed"]["type"] == "boolean"
     assert props["confirmed"].get("default") is False
     assert props["confirmed"]["description"].strip()
     new = {"zoneedit_2fa_status", "zoneedit_2fa_latch_clear"}
-    guarded_new = {name for name in new if "confirmed" in (tools[name].inputSchema or {}).get("properties", {})}
+    guarded_new = {name for name in new if "confirmed" in (tools[name].input_schema or {}).get("properties", {})}
     assert guarded_new == {"zoneedit_2fa_latch_clear"}
     assert "WRITE GUARD:" in latch.description
     assert "WRITE GUARD:" not in status.description

@@ -34,16 +34,12 @@ def _tools():
 
 
 def _ann(tool, key):
-    annotations = tool.annotations
-    if annotations is None:
-        return None
-    if isinstance(annotations, dict):
-        return annotations.get(key)
-    return getattr(annotations, key, None)
+    # No default: a renamed or missing attribute must fail loudly, never read as None.
+    return getattr(tool.annotations, key)
 
 
 def _props(tool):
-    return (tool.inputSchema or {}).get("properties", {})
+    return (tool.input_schema or {}).get("properties", {})
 
 
 def test_exactly_nine_tools_are_listed():
@@ -55,14 +51,14 @@ def test_exactly_nine_tools_are_listed():
 def test_every_tool_declares_title_and_read_only_hint():
     for name, tool in _tools().items():
         assert _ann(tool, "title"), name
-        assert _ann(tool, "readOnlyHint") is not None, name
+        assert _ann(tool, "read_only_hint") is not None, name
 
 
 def test_explicit_declarations_are_unchanged():
     tools = _tools()
     for name, (title, read_only) in PRIOR.items():
         assert _ann(tools[name], "title") == title, name
-        assert _ann(tools[name], "readOnlyHint") is read_only, name
+        assert _ann(tools[name], "read_only_hint") is read_only, name
 
 
 def test_guarded_tools_are_writes_and_unguarded_tools_are_reads():
@@ -72,9 +68,9 @@ def test_guarded_tools_are_writes_and_unguarded_tools_are_reads():
     assert guarded == WRITE_TOOLS
     assert unguarded == READ_TOOLS
     for name in guarded:
-        assert _ann(tools[name], "readOnlyHint") is False, name
+        assert _ann(tools[name], "read_only_hint") is False, name
     for name in unguarded:
-        assert _ann(tools[name], "readOnlyHint") is True, name
+        assert _ann(tools[name], "read_only_hint") is True, name
 
 
 def test_every_description_is_within_the_cap():
