@@ -43,6 +43,8 @@ SERVING = (
     "zoneedit_session.py",
     "zoneedit_tools.py",
     "zoneedit_writes.py",
+    "zoneedit_skills.py",
+    "skills/*",
 )
 HOOK = "pre-commit"
 

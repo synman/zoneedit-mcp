@@ -618,10 +618,10 @@ WRITE_EXPECT = {
 }
 
 
-def test_nine_tools_listed_with_write_annotations():
+def test_ten_tools_listed_with_write_annotations():
     tools = {tool.name: tool for tool in asyncio.run(srv.mcp.list_tools())}
     assert set(tools) == {"zoneedit_records", "zoneedit_selftest", "zoneedit_2fa_status",
-                          "zoneedit_domains", "zoneedit_schema",
+                          "zoneedit_domains", "zoneedit_schema", "zoneedit_get_skill",
                           "zoneedit_2fa_latch_clear", *WRITE_EXPECT}
     titles = []
     for name, (title, destructive) in WRITE_EXPECT.items():
@@ -633,13 +633,13 @@ def test_nine_tools_listed_with_write_annotations():
         assert _annotation(annotations, "idempotent_hint") is False
         assert _annotation(annotations, "open_world_hint") is True
     for name in ("zoneedit_records", "zoneedit_selftest", "zoneedit_2fa_status",
-                 "zoneedit_domains", "zoneedit_schema"):
+                 "zoneedit_domains", "zoneedit_schema", "zoneedit_get_skill"):
         titles.append(_annotation(tools[name].annotations, "title"))
         assert _annotation(tools[name].annotations, "read_only_hint") is True
         assert _annotation(tools[name].annotations, "title").startswith("ZoneEdit ")
     titles.append(_annotation(tools["zoneedit_2fa_latch_clear"].annotations, "title"))
     assert _annotation(tools["zoneedit_2fa_latch_clear"].annotations, "read_only_hint") is False
-    assert len(set(titles)) == 9
+    assert len(set(titles)) == 10
 
 
 def test_write_tool_without_bearer_is_refused_before_the_runner(monkeypatch):

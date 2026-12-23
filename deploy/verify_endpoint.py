@@ -23,7 +23,7 @@ from pathlib import Path
 
 DEFAULT_URL = "https://zoneedit.example.net/mcp"
 APP_NAME = "zoneedit-mcp"
-EXPECTED_TOOLS = 9
+EXPECTED_TOOLS = 10
 GATED_TOOL = "zoneedit_records"
 REFUSAL = "requires the admin bearer token header"
 VERSION_FILE = Path(__file__).resolve().parent.parent / "zoneedit_server.py"

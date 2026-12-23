@@ -13,6 +13,7 @@ Installing and deploying the server is in the [install guide](install-guide.md) 
 | Which domains does the account hold? | `zoneedit_domains` | No |
 | Which record types and form fields exist? | `zoneedit_schema` | No |
 | Which records exist? | `zoneedit_records` | No |
+| Which skill holds these steps? | `zoneedit_get_skill` | No |
 | Does the login still work? | `zoneedit_selftest` | No |
 | Is the login blocked, and for how long? | `zoneedit_2fa_status` | No |
 | Add, change or delete one record | `zoneedit_record_add`, `zoneedit_record_update`, `zoneedit_record_delete` | Only with `confirmed=true` |
@@ -111,6 +112,8 @@ and deleted twice. Each step was verified by the panel re-read and both name ser
 rows, so an add does not replace, and the other rows kept their `hash`. On version 1.1.1 a `TXT` and a `CNAME`
 add and delete were proven live. No confirmed write exists for the apex `A`, `NS`, `SOA` or `DYN`, for any other
 record type, or for the panel's replace prompt.
+
+The served skill `skills/dns-changes/SKILL.md` repeats the safe routine and the refusal codes, so change it in the same commit as this guide.
 
 **Update this guide when** a tool, an argument, a refusal code or the safe routine changes. The tool text in
 `zoneedit_server.py` and the conformity test `tests/test_conformity.py` are the source of the tool facts here.

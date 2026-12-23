@@ -17,11 +17,13 @@ import os
 import sys
 from typing import Annotated
 
+from mcp.extensions.skills.server import Skills
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
 
 import zoneedit_session
+import zoneedit_skills
 import zoneedit_tools
 from zoneedit_gate import (
     HASH_ENV,
@@ -36,7 +38,7 @@ from zoneedit_gate import (
 # This app's version-of-record, semver, bumped by hand with every change to a serving module
 # (hooks/version_bump_gate.py enforces the bump). build_server passes it as MCPServer(version=...),
 # which is what initialize reports. Never derive it from a library or package metadata.
-__version__ = "1.10.0"
+__version__ = "1.11.0"
 
 DEFAULT_BIND_HOST = "127.0.0.1"
 DEFAULT_PORT = 8768
@@ -62,7 +64,9 @@ INSTRUCTIONS = (
     "Discovery tools: zoneedit_domains lists the account's domains; zoneedit_schema reads one "
     "domain's record types, form fields, TTL options and editor settings. "
     "Credentials are read from the vault in-process and are never a tool argument or a returned "
-    "value."
+    "value. "
+    "This server serves the skill `dns-changes`; load it before a DNS change. If it does not load, "
+    "call zoneedit_get_skill(\"dns-changes\") or read skill://dns-changes/SKILL.md."
 )
 
 
@@ -70,7 +74,7 @@ def build_server() -> GatedMCPServer:
     """Construct a fresh gated MCPServer with no tools registered."""
     # subscriptions=False: no subscriptions/listen, a long-lived stream the 1.x port never had.
     return GatedMCPServer("zoneedit-mcp", instructions=INSTRUCTIONS, version=__version__,
-                          subscriptions=False)
+                          subscriptions=False, extensions=[Skills(zoneedit_skills.SKILLS_DIR)])
 
 
 async def zoneedit_records(
@@ -419,8 +423,29 @@ async def zoneedit_record_delete(
         raise ToolError(f"zoneedit_record_delete failed: {zoneedit_tools.safe_error(ex)}") from None
 
 
+async def zoneedit_get_skill(
+    name: Annotated[str, Field(description=(
+        "Skill name such as dns-changes. Empty lists the served skills with a description each. "
+        "A name this server does not serve is refused (unknown_skill) and no file is opened for it."))] = "",
+) -> dict:
+    """Read the skills this server serves: the list with a description each, or one skill's whole text.
+
+    WHEN to use: before a DNS change, to load the ``dns-changes`` skill, or when a skill did not load
+    in the client. Read-only: it reads a file of this server and never touches ZoneEdit, the vault or
+    the network.
+
+    Sibling disambiguation: ``zoneedit_get_skill`` reads the served instructions; the other tools read
+    or change DNS records.
+
+    Returns: with no ``name``, ``{skills: {name: description}}``. With a served ``name``, ``{name, text}``
+    where ``text`` is the skill's whole file. Any other name is refused:
+    ``{ok: false, refused: unknown_skill, skills: [names]}``.
+    """
+    return zoneedit_skills.get_skill(name)
+
+
 def register_tools(server: GatedMCPServer) -> GatedMCPServer:
-    """Register the two read tools and the three write tools on ``server``."""
+    """Register every tool of the server on ``server``, each with its title and annotations."""
     server.tool(
         name="zoneedit_records",
         annotations={"title": "ZoneEdit Records", "readOnlyHint": True,
@@ -441,6 +466,11 @@ def register_tools(server: GatedMCPServer) -> GatedMCPServer:
         annotations={"title": "ZoneEdit Record Schema", "readOnlyHint": True,
                      "destructiveHint": False, "idempotentHint": True, "openWorldHint": True},
     )(zoneedit_schema)
+    server.tool(
+        name="zoneedit_get_skill",
+        annotations={"title": "ZoneEdit Get Skill", "readOnlyHint": True,
+                     "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+    )(zoneedit_get_skill)
     server.tool(
         name="zoneedit_2fa_status",
         annotations={"title": "ZoneEdit 2FA Status", "readOnlyHint": True,

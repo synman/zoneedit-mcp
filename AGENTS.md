@@ -3,8 +3,8 @@
 > Guidance for coding agents working in this repository.
 
 ZoneEdit DNS records for the domains of one account, read and changed through the ZoneEdit control panel with a
-headless Chrome. Five read tools (`zoneedit_records`, `zoneedit_selftest`, `zoneedit_2fa_status`, `zoneedit_domains`,
-`zoneedit_schema`) and four write tools (`zoneedit_record_add`, `zoneedit_record_update`,
+headless Chrome. Six read tools (`zoneedit_records`, `zoneedit_selftest`, `zoneedit_2fa_status`, `zoneedit_domains`,
+`zoneedit_schema`, `zoneedit_get_skill`) and four write tools (`zoneedit_record_add`, `zoneedit_record_update`,
 `zoneedit_record_delete`, `zoneedit_2fa_latch_clear`); see `README.md` for the map. The operator's guide,
 install guide, troubleshooting guide and glossary are in `docs/`: change them in the same commit as any tool,
 argument, refusal code, dependency, environment variable or vault entry.

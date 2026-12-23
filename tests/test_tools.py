@@ -149,7 +149,7 @@ def test_live_server_lists_read_and_write_tools():
         return annotations.get(key) if isinstance(annotations, dict) else getattr(annotations, key)
 
     assert set(tools) == {"zoneedit_records", "zoneedit_selftest", "zoneedit_2fa_status",
-                          "zoneedit_domains", "zoneedit_schema",
+                          "zoneedit_domains", "zoneedit_schema", "zoneedit_get_skill",
                           "zoneedit_2fa_latch_clear", "zoneedit_record_add",
                           "zoneedit_record_update", "zoneedit_record_delete"}
     titles = [get(tool.annotations, "title") for tool in tools.values()]

@@ -36,9 +36,10 @@ bearer-gated.
 | `zoneedit_selftest` | ZoneEdit Self-Test | Logs in once (answering the second factor from the TOTP seed when asked) and reads DNS page 1. Returns `login`, `dns_page`, `panel_total`, `pages`, `bulk_save_off`, `second_factor` (`answered` when the code page was met, `not_asked` for a password-only login, `unknown`) and `seed` (`present` or `absent` after an answered code page, else `not_read`), or `{ok: false, error_type}`. `error_type` is `second_factor_required` (no usable seed), `second_factor_rejected` (the code page still shows after the one submit), `login_latched` (a failure in the last 900 s blocks new attempts), `password_reset_required` (the login passed and the panel forces a password change), `login_failed`, `RunDeadlineExceeded`, `RunBusy`, or a type name. |
 | `zoneedit_domains` | ZoneEdit Domains | Lists the account's domains from the panel's domain list: `domains`, `default` (set only when the account has exactly one), `count`, `total` and `complete` (the list holds all of the "out of N total"). |
 | `zoneedit_schema` | ZoneEdit Record Schema | Reads one domain's record types from the add form, each with its fields (`name`, `label`, `kind`, `required`, `disabled`, `placeholder`, select `options`), plus `ttl_options`, the editor `settings` and an `unsettled` list. Takes `domain` and an optional `record_type`. Selects types and reads the form, never submits. About 65 s for all 31 types, a few seconds for one. Refusals: `bad_domain`, `unknown_domain`, `domain_required`, `unknown_record_type`. |
+| `zoneedit_get_skill` | ZoneEdit Get Skill | Reads the skill this server serves, `dns-changes`, the safe change routine and the refusal codes. With no `name` it lists the served skills; any name it does not serve is refused (`unknown_skill`). Read-only, never touches ZoneEdit. The client may load the skill itself, or read `skill://dns-changes/SKILL.md`. |
 | `zoneedit_2fa_status` | ZoneEdit 2FA Status | Reports the second-factor state without logging in and without a browser: `seed` (`present`, `absent` or `invalid`, by name only), `last_second_factor`, `latch_seconds_left`, `last_submitted_step`, `step_seconds_left`, `epoch`. Never the seed or a code. |
 
-The five read tools are read-only (`readOnlyHint: true`). `zoneedit_records` also takes an optional `domain` that must be on the account's list. With an empty `domain` the account's only domain is used. The state they report lives in the server process and is cleared by a container restart.
+The six read tools are read-only (`readOnlyHint: true`). `zoneedit_records` also takes an optional `domain` that must be on the account's list. With an empty `domain` the account's only domain is used. The state they report lives in the server process and is cleared by a container restart.
 
 ### Write tools
 
@@ -87,6 +88,7 @@ package this table does not name.
 | `patchright` | Drives the browser. |
 | Google Chrome stable | The browser `patchright` runs headless, with `channel="chrome"`. |
 | `dig` from the DNS utilities (optional) | Reads the zone's own name servers after a write. Without it the write still verifies and the readback reports `dig_unavailable`. |
+| `pyyaml` (imported as `yaml`) | Reads the front matter of the served skill files. Installed with `mcp[skills]`, which the server declares. |
 | A vault CLI | Any script that runs as `python <cli> get <entry>` and prints the value, raw or as JSON. `ZONEEDIT_SECRETS_CLI` names it. A CLI that needs `cryptography` needs it in the same environment. |
 | A ZoneEdit account | The control panel the server signs in to. |
 
@@ -120,6 +122,7 @@ argument, logged, returned or echoed. The ZoneEdit code page was met and answere
 - `zoneedit_session.py`: the only Patchright importer; login, the one second-factor answer, the failure latch, pagination, the domain list and domain open (`read_domains`, `open_domain`), the schema reads (`schema_open`, `read_schema`), browser lifecycle, the run deadline and the kill of a stuck run's browser processes.
 - `zoneedit_tools.py`: `records`, `domains`, `schema`, `selftest`, `twofa_status`, `twofa_latch_clear` and the three write wrappers as plain functions over a runner.
 - `zoneedit_writes.py`: write plan rules (pure), panel page actions, re-read verification and DNS read-back.
+- `zoneedit_skills.py`: the served skills in `skills/`, looked up by name in the folder listing; `skills/dns-changes/SKILL.md` is the skill.
 - `zoneedit_server.py`: MCPServer assembly, tool registration, HTTP and stdio startup.
 - `deploy/verify_endpoint.py`: tokenless liveness check of a mount (bare GET 405, `serverInfo`, tool count, gate refusal). `tests/test_verify_endpoint.py` pins its constants to the server.
 - `tests/test_conformity.py`: conformity check on the tool list a client receives (`list_tools()`). Parameters are documented in the schema, not the docstring.
@@ -214,7 +217,7 @@ container publishes loopback only (`127.0.0.1:8768`).
 3. A tokenless `tools/call` of `zoneedit_records` returns an `isError` result saying the call was refused and nothing ran.
 4. After a release, the running image is the release: its RepoDigest (preflight step 3's first command) equals the `Docker-Content-Digest` of the dated tag you released. After a compose-only change, `docker inspect zoneedit-mcp` shows the changed setting instead.
 5. Through the registered client, call `zoneedit_selftest` once: `login` ok, `panel_total` equal to the live count, `bulk_save_off` true. The container log then shows `tool=zoneedit_selftest principal=shared`.
-6. From the repo on any LAN machine, run `python3 deploy/verify_endpoint.py`. It checks the public mount `https://zoneedit.example.net/mcp` with no bearer. Four lines must read `ok`: bare GET 405, `serverInfo` equal to `__version__`, 9 tools, tokenless call refused. A 404 means the proxy rule is gone and a 421 means a host mismatch. Pass a URL to check another mount.
+6. From the repo on any LAN machine, run `python3 deploy/verify_endpoint.py`. It checks the public mount `https://zoneedit.example.net/mcp` with no bearer. Four lines must read `ok`: bare GET 405, `serverInfo` equal to `__version__`, 10 tools, tokenless call refused. A 404 means the proxy rule is gone and a 421 means a host mismatch. Pass a URL to check another mount.
 7. On the machine that holds the main vault, from the repo, run `python3 deploy/zoneedit_admin.py vault status` (the three variables are in [Environment](#environment)): all three entries `on_nas` true and `matches` true.
 
 **Failure branches.**

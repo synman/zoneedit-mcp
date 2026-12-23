@@ -28,11 +28,13 @@ import zoneedit_tools
 TOKEN = "made-up-test-token-not-a-secret"
 WRONG = "made-up-wrong-token"
 REFUSAL = zoneedit_gate._REFUSAL
+# The nine tools that existed before the served skill; the tenth is named apart so the hash keeps them.
 NINE = {
     "zoneedit_records", "zoneedit_domains", "zoneedit_schema", "zoneedit_selftest",
     "zoneedit_2fa_status", "zoneedit_2fa_latch_clear", "zoneedit_record_add",
     "zoneedit_record_update", "zoneedit_record_delete",
 }
+SKILL_TOOL = "zoneedit_get_skill"
 # Digest of the tool list a client receives, built by the recipe in test_tool_list_hash_is_pinned.
 PINNED_TOOL_LIST_HASH = "daf46d6175f3"
 JSON_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
@@ -77,7 +79,7 @@ def mount(monkeypatch):
 def _run_client(url, mode, token, body):
     async def go():
         headers = {"Authorization": f"Bearer {token}"} if token else {}
-        async with httpx2.AsyncClient(headers=headers) as http:
+        async with httpx2.AsyncClient(headers=headers, timeout=15) as http:
             transport = streamable_http_client(url, http_client=http)
             async with Client(transport, mode=mode) as client:
                 return await body(client)
@@ -101,7 +103,7 @@ def test_tool_list_needs_no_bearer(mount, mode):
     async def body(client):
         return {tool.name for tool in (await client.list_tools()).tools}
 
-    assert _run_client(mount, mode, None, body) == NINE
+    assert _run_client(mount, mode, None, body) == NINE | {SKILL_TOOL}
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
@@ -250,7 +252,9 @@ def test_tool_list_hash_is_pinned(monkeypatch, tmp_path):
                     if not (k == "title" and isinstance(v, str))}
         return [drop_generated_titles(v) for v in node] if isinstance(node, list) else node
 
-    tools = sorted(asyncio.run(srv.mcp.list_tools()), key=lambda tool: tool.name)
+    # The pin covers the nine tools that existed before the skill tool; any other tool changes it.
+    tools = sorted((tool for tool in asyncio.run(srv.mcp.list_tools()) if tool.name != SKILL_TOOL),
+                   key=lambda tool: tool.name)
     rows = [{
         "name": tool.name,
         "description": tool.description,

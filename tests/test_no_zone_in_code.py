@@ -24,9 +24,9 @@ def _forbidden_in(path: Path) -> list[str]:
     return [rx.pattern for rx in FORBIDDEN if rx.search(text)]
 
 
-def test_the_eight_serving_modules_name_no_zone_and_no_dns_url():
+def test_every_serving_module_names_no_zone_and_no_dns_url():
     modules = _serving_modules()
-    assert len(modules) == 8, modules
+    assert len(modules) == 9, modules
     assert all(path.exists() for path in modules)
     hits = {path.name: _forbidden_in(path) for path in modules}
     assert {name: found for name, found in hits.items() if found} == {}

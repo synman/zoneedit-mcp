@@ -8,12 +8,12 @@ import re
 
 import zoneedit_server as srv
 
-EXPECTED_TOOLS = 9
+EXPECTED_TOOLS = 10
 GUARD = "confirmed"
 WRITE_TOOLS = {"zoneedit_record_add", "zoneedit_record_update", "zoneedit_record_delete",
                "zoneedit_2fa_latch_clear"}
 READ_TOOLS = {"zoneedit_records", "zoneedit_selftest", "zoneedit_2fa_status", "zoneedit_domains",
-              "zoneedit_schema"}
+              "zoneedit_schema", "zoneedit_get_skill"}
 # Explicit declarations captured from the server before the conformity pass. Never changed.
 PRIOR = {
     "zoneedit_records": ("ZoneEdit Records", True),
@@ -42,7 +42,7 @@ def _props(tool):
     return (tool.input_schema or {}).get("properties", {})
 
 
-def test_exactly_nine_tools_are_listed():
+def test_exactly_ten_tools_are_listed():
     tools = _tools()
     assert len(tools) == EXPECTED_TOOLS
     assert set(tools) == READ_TOOLS | WRITE_TOOLS

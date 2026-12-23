@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zoneedit-mcp"
-version = "1.10.0"
+version = "1.11.0"
 description = "ZoneEdit DNS records over bearer-gated streamable HTTP (headless browser)"
 license = {text = "WTFPL"}
 requires-python = ">=3.11"
 # Floor 2.4: the bearer gate overrides MCPServer.call_tool/read_resource/get_prompt.
-dependencies = ["mcp>=2.4,<3", "patchright"]
+dependencies = ["mcp[skills]>=2.4,<3", "patchright"]
 
 [project.optional-dependencies]
 test = ["pytest", "pytest-xdist", "pyyaml"]
@@ -18,7 +18,7 @@ test = ["pytest", "pytest-xdist", "pyyaml"]
 zoneedit-mcp = "zoneedit_server:main"
 
 [tool.setuptools]
-py-modules = ["zoneedit_gate", "zoneedit_vault", "zoneedit_totp", "zoneedit_panel", "zoneedit_session", "zoneedit_tools", "zoneedit_writes", "zoneedit_server"]
+py-modules = ["zoneedit_gate", "zoneedit_vault", "zoneedit_totp", "zoneedit_panel", "zoneedit_session", "zoneedit_tools", "zoneedit_writes", "zoneedit_skills", "zoneedit_server"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
