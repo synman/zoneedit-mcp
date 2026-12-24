@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import test_writes as tw
@@ -368,6 +369,19 @@ def test_a_read_logs_its_counts(debug):
     t.records(runner=lambda read: (tw.DOMAIN, [tw._page(tw.BASE, total=9)]))
     assert "WARNING zoneedit_mcp.tools records read=6 total=9" in _ours(debug)
     _no_record_text(_ours(debug))
+
+
+@pytest.mark.parametrize("text,word", [("Web Forward", "Web Forward"), ("A" * 16, "A" * 16), ("A" * 17, "other"), ("", "other"),
+                                       ("A\nERROR zoneedit_mcp.writes forged", "other"), ("A\n", "other"), ("A\r", "other"),
+                                       ("A=1", "other")])
+def test_a_type_name_from_the_page_is_written_only_when_it_is_short_and_plain(debug, monkeypatch, text, word):
+    selected = []
+    page = SimpleNamespace(locator=lambda _: SimpleNamespace(select_option=lambda **kw: selected.append(kw["value"])))
+    monkeypatch.setattr(s, "settled_fields", lambda _page, name: ([name], True))
+    assert s._type_fields(page, {"value": "v1", "text": text}) == ([text], True)
+    assert selected == ["v1"]
+    lines = [r.getMessage() for r in debug.records if r.name.startswith("zoneedit_mcp")]
+    assert lines == [f"type selected type={word}"]
 
 
 def test_a_verified_add_logs_each_step_and_no_record_value(debug, monkeypatch):

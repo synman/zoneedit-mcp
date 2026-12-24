@@ -136,6 +136,7 @@ class UnknownRecordType(Exception):
         super().__init__("unknown_record_type")
 
 
+_PLAIN_TYPE = re.compile(r"[A-Za-z0-9 ]{1,16}")
 _DOMAIN_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
@@ -330,7 +331,8 @@ def settled_fields(page: Any, type_text: str) -> tuple[list, bool]:
 
 def _type_fields(page: Any, option: dict) -> tuple[list, bool]:
     """Select one type, then read its form until it settles (see ``settled_fields``)."""
-    log.debug("type selected type=%s", option["text"])   # the panel's own name for it, never the caller's text
+    # The panel page supplied this name, so only a short plain one is written. Any other could forge a line.
+    log.debug("type selected type=%s", option["text"] if _PLAIN_TYPE.fullmatch(option["text"]) else "other")
     page.locator(TYPE_SELECT).select_option(value=option["value"], timeout=15000)
     return settled_fields(page, option["text"])
 
