@@ -2,11 +2,16 @@
 ``test_schema_dom.py``. ``chrome`` is one browser per test module; ``make_page`` gives each test its own
 offline context whose every request is aborted until the test routes its own pages.
 """
+import logging
 import sys
 
 import pytest
 
 import zoneedit_session as s
+
+log = logging.getLogger("tests.real_browser")
+
+LAUNCH_TRIES = 3   # on a busy host Chrome now and then dies as it starts, and the next start works
 
 DOMAIN_NAMES = ["example.com", "example.net", "example.org"]
 
@@ -37,11 +42,15 @@ def chrome():
         from patchright.sync_api import sync_playwright
 
         playwright = sync_playwright().start()
-        try:
-            browser = playwright.chromium.launch(channel="chrome", headless=True, args=s.chrome_args())
-        except Exception as ex:
-            playwright.stop()
-            pytest.skip(f"Chrome cannot be launched here ({type(ex).__name__})")
+        for left in range(LAUNCH_TRIES - 1, -1, -1):
+            try:
+                browser = playwright.chromium.launch(channel="chrome", headless=True, args=s.chrome_args())
+                break
+            except Exception as ex:
+                log.warning("chrome did not start error=%s tries_left=%d", type(ex).__name__, left)
+                if not left:
+                    playwright.stop()
+                    pytest.skip(f"Chrome cannot be launched here ({type(ex).__name__})")
         try:
             yield browser
         finally:
@@ -58,7 +67,12 @@ def make_page(chrome):
                                      service_workers="block")
         context.route("**/*", lambda route: route.abort())
         contexts.append(context)
-        return context.new_page()
+        page = context.new_page()
+        # The shipped steps wait for the live panel with ``page.wait_for_timeout``. Here that wait is a jump of the
+        # page's own clock: every timer of the page that is due fires, in order, and no real time passes.
+        page.clock.install()
+        page.wait_for_timeout = page.clock.run_for
+        return page
 
     yield make
     for context in contexts:

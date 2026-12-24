@@ -126,8 +126,8 @@ argument, logged, returned or echoed. The ZoneEdit code page was met and answere
 - `zoneedit_server.py`: MCPServer assembly, tool registration, HTTP and stdio startup.
 - `deploy/verify_endpoint.py`: tokenless liveness check of a mount (bare GET 405, `serverInfo`, tool count, gate refusal). `tests/test_verify_endpoint.py` pins its constants to the server.
 - `tests/test_conformity.py`: conformity check on the tool list a client receives (`list_tools()`). Parameters are documented in the schema, not the docstring.
-- `tests/real_browser.py`: the shared offline real-Chrome fixtures. `tests/test_schema_dom.py` runs the domain and schema reads against a synthetic editor page whose type forms re-render after a delay.
-- `tests/test_clickpaths.py`: the shipped add, update, delete and pagination steps against the synthetic test pages in a real headless Chrome with the network off. Small scripts in `tests/fixtures/*.html` stand in for the panel's own JavaScript. One strict `xfail` records that the add button scan takes the last match.
+- `tests/real_browser.py`: the shared offline real-Chrome fixtures. `tests/test_schema_dom.py` runs the domain and schema reads against a synthetic editor page whose type forms re-render after a delay. Each page runs on its own clock, so the shipped waits for the live panel keep their real values and take no real time.
+- `tests/test_clickpaths.py`: the shipped add, update, delete and pagination steps against the synthetic test pages in a real headless Chrome with the network off. Small scripts in `tests/fixtures/*.html` stand in for the panel's own JavaScript. It also pins the three shipped waits and drives a panel that answers just inside each of them. One strict `xfail` records that the add button scan takes the last match.
 - `tests/test_dynamic_writes_dom.py`: schema-driven add and update through a real offline Chrome against `tests/fixtures/write_model.html`.
 - `tests/test_no_zone_in_code.py`: keeps the zone name and the DNS editor URL out of the eight serving modules.
 - `tests/test_session_hardening.py`, `tests/test_totp.py`, `tests/test_2fa_tools.py`: the run deadline and kill, the login and second factor, and the second-factor tools, all offline with fakes.
@@ -142,7 +142,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q   # python3 must be 3.11 or newer
 The tests use the synthetic pages in `tests/fixtures/` (invented data on example.com, written for the tests) and fake runners. They need no network and
 no vault. Three files start a real Chrome (channel `chrome`, headless, every request aborted except the
 synthetic pages): `tests/test_clickpaths.py`, `tests/test_schema_dom.py` and `tests/test_dynamic_writes_dom.py`.
-They skip themselves when Chrome cannot launch. The suite runs in parallel by default (`-n auto --dist worksteal` in `pyproject.toml`, needs `pytest-xdist`). The full run takes about 26 seconds that way, and about 2 minutes 11 seconds with `-n 0` (483 passed, 1 xfailed both ways, measured 2026-12-06). For the fast offline run add
+They skip themselves when Chrome cannot launch in three tries. The suite runs in parallel by default on at most 4 workers (`-n auto --maxprocesses 4 --dist worksteal` in `pyproject.toml`, needs `pytest-xdist` and `pytest-timeout`, both in the `test` extra). A test that hangs fails after 120 seconds. The full run takes about 12 seconds that way, and about 32 seconds with `-n 0` (536 passed, 1 xfailed both ways, measured 2026-12-24). For the fast offline run add
 `--ignore=tests/test_clickpaths.py --ignore=tests/test_schema_dom.py --ignore=tests/test_dynamic_writes_dom.py`
 (391 tests, about 10 seconds, measured 2026-11-02).
 

@@ -111,12 +111,6 @@ def log(page, key):
         f"(JSON.parse(document.documentElement.getAttribute('data-model-log') || '{{}}'))[{json.dumps(key)}] || null")
 
 
-@pytest.fixture(autouse=True)
-def short_waits(monkeypatch):
-    # The shipped steps pause 1.5 s after each click for the live panel. The model reacts at once.
-    monkeypatch.setattr(w, "ACTION_WAIT_MS", 50)
-
-
 def serve(page, html):
     """Answer the DNS page from ``html``. Registered after the abort-all route, so it wins."""
     def handle(route):
@@ -129,6 +123,68 @@ def source_has(fn, *fragments):
     src = inspect.getsource(fn)
     for fragment in fragments:
         assert fragment in src, f"{fragment!r} is no longer in {fn.__name__}"
+
+
+# --- The shipped waits: their values, and a panel that is nearly as late as each one allows ---------
+
+def late(selector, event_target, delay_ms):
+    """Hide ``selector`` and show it ``delay_ms`` after a click on ``event_target``, or after the page loads."""
+    show = (f"setTimeout(function () {{ document.querySelectorAll({json.dumps(selector)}).forEach("
+            f"function (x) {{ x.style.display = 'block'; }}); }}, {delay_ms});")
+    if event_target is None:
+        return run_script(f"document.querySelectorAll({json.dumps(selector)}).forEach("
+                          f"function (x) {{ x.style.display = 'none'; }}); {show}")
+    return (f"<script>document.addEventListener('click', function (e) {{"
+            f"if (e.target.closest({json.dumps(event_target)})) {{ {show} }} }}, false);</script>")
+
+
+def test_the_shipped_waits_are_the_ones_chosen_for_the_live_panel():
+    assert (s.PAGE_WAIT_MS, w.PAGE_WAIT_MS, w.LOAD_WAIT_MS, w.ACTION_WAIT_MS) == (1500, 1500, 3000, 1500)
+
+
+def test_an_add_button_shown_just_inside_the_load_wait_is_clicked(make_page):
+    page = make_page()
+    serve(page, dns_page(CLICK_RECORDER, late("#addBtn", None, 2900)))
+    w._goto_dns(page, DOMAIN)
+    w._click_add_button(page)
+    assert log(page, "clicks") == ["addBtn"]
+
+
+def test_an_add_form_shown_just_inside_the_action_wait_is_saved(make_page):
+    logs_only = ADD_SCRIPT.replace("f.style.display = 'block';", "")
+    assert logs_only != ADD_SCRIPT
+    page = make_page()
+    serve(page, dns_page(logs_only, late("form[name=formAddRecord]", "#addBtn", 1400)))
+    w._add(page, plan_write("add", ROWS, type_="A", host="www", content="192.0.2.7"), DOMAIN)
+    assert log(page, "saved") == ["addForm"]
+
+
+def test_an_edit_form_shown_just_inside_the_action_wait_is_deleted_from(make_page):
+    logs_only = EDIT_SCRIPT.replace("form.style.display = 'block';", "")
+    assert logs_only != EDIT_SCRIPT
+    page = make_page()
+    form = f"div.item-wrapped[data-hash='{MEET}'] form[name=formEditRecord]"
+    serve(page, dns_page(logs_only, late(form, "button.btn-edit", 1400)))
+    w._change(page, plan_write("delete", ROWS, type_="CNAME", host="meet", expect="target.example.net."), DOMAIN)
+    assert log(page, "deleted") == [MEET]
+
+
+def test_a_replace_prompt_shown_just_inside_the_wait_after_save_is_a_refusal(make_page):
+    page = make_page()
+    serve(page, dns_page(ADD_SCRIPT, late("form[name=formAddRecord] button.btn-warning",
+                                          "form[name=formAddRecord] button[type=submit]", 1400)))
+    with pytest.raises(w.PanelRefusal):
+        w._add(page, plan_write("add", ROWS, type_="A", host="www", content="192.0.2.7"), DOMAIN)
+    assert log(page, "saved") == ["addForm"]
+    assert log(page, "confirmFired") is None
+
+
+def test_the_second_page_is_read_after_its_late_render(make_page):
+    page = make_page()
+    serve(page, dns_page(PAGE_SCRIPT, "<div id='lateRow' style='display: none'></div>",
+                         late("#lateRow", "a.page-link", 1400)))
+    w._goto_dns(page, DOMAIN, 2)
+    assert page.locator("#lateRow").evaluate("x => x.style.display") == "block"
 
 
 # --- Saved markup: each locator matches once; the edit form is hidden until its EDIT click ----

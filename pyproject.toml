@@ -12,7 +12,7 @@ requires-python = ">=3.11"
 dependencies = ["mcp[skills]>=2.4,<3", "patchright"]
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-xdist", "pyyaml"]
+test = ["pytest", "pytest-timeout", "pytest-xdist", "pyyaml"]
 
 [project.scripts]
 zoneedit-mcp = "zoneedit_server:main"
@@ -30,5 +30,7 @@ zoneedit_skill_files = "skills"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-# Spread the suite over every core, with work stealing for the slow Chrome tests. `-n 0` runs it in one process; `-p no:xdist` fails on these addopts.
-addopts = "-n auto --dist worksteal"
+# Spread the suite over at most 4 workers, with work stealing for the slow Chrome tests: each worker starts its own Chrome, and more of them run slower. `-n 0` runs it in one process; `-p no:xdist` fails on these addopts.
+addopts = "-n auto --maxprocesses 4 --dist worksteal"
+# A hung test fails after this many seconds. With the host at load 100, every Chrome test together took 61 s.
+timeout = 120

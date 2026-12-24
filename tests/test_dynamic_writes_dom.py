@@ -3,7 +3,8 @@
 The model logs every click, every saved add field (name and value), every saved edit field and every type
 change into its DOM attribute. Each test reads the schema from the live model with ``schema_open``, plans the
 write with the shipped planner, and runs the shipped page step. The CAA flag is disabled on both forms with
-placeholder "0", as on the live panel. Settle and wait times are scaled down.
+placeholder "0", as on the live panel. The load and action waits are the shipped ones, on the page's own clock.
+The settle time is scaled down.
 """
 import json
 from pathlib import Path
@@ -22,10 +23,9 @@ DEFAULT_TTL = "[DEF] 2 hours"
 
 
 @pytest.fixture(autouse=True)
-def quick_waits(monkeypatch):
+def quick_settle(monkeypatch):
+    # The model's late type renders after 1000 ms, so a first read at 400 ms must miss it.
     monkeypatch.setattr(s, "SETTLE_MS", 400)
-    monkeypatch.setattr(w, "LOAD_WAIT_MS", 50)
-    monkeypatch.setattr(w, "ACTION_WAIT_MS", 50)
 
 
 @pytest.fixture
