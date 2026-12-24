@@ -138,6 +138,9 @@ def late(selector, event_target, delay_ms):
             f"if (e.target.closest({json.dumps(event_target)})) {{ {show} }} }}, false);</script>")
 
 
+LATE_ROW = "<div id='lateRow' style='display: none'></div>"
+
+
 def test_the_shipped_waits_are_the_ones_chosen_for_the_live_panel():
     assert (s.PAGE_WAIT_MS, w.PAGE_WAIT_MS, w.LOAD_WAIT_MS, w.ACTION_WAIT_MS) == (1500, 1500, 3000, 1500)
 
@@ -181,10 +184,44 @@ def test_a_replace_prompt_shown_just_inside_the_wait_after_save_is_a_refusal(mak
 
 def test_the_second_page_is_read_after_its_late_render(make_page):
     page = make_page()
-    serve(page, dns_page(PAGE_SCRIPT, "<div id='lateRow' style='display: none'></div>",
+    serve(page, dns_page(PAGE_SCRIPT, LATE_ROW,
                          late("#lateRow", "a.page-link", 1400)))
     w._goto_dns(page, DOMAIN, 2)
     assert page.locator("#lateRow").evaluate("x => x.style.display") == "block"
+
+
+def test_a_replace_prompt_shown_just_inside_the_wait_after_an_edit_save_is_a_refusal(make_page):
+    page = make_page()
+    serve(page, dns_page(EDIT_SCRIPT, run_script(
+        f"var b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-warning late-prompt';"
+        f"b.textContent = 'Confirm'; b.style.display = 'none';"
+        f"document.getElementById('form-edit-record-{HOME}').appendChild(b);"),
+        late(".late-prompt", "form[name=formEditRecord] button[type=submit]", 1400)))
+    plan = plan_write("update", ROWS, type_="CNAME", host="home", expect="target.example.net.", content="new.example.")
+    with pytest.raises(w.PanelRefusal):
+        w._change(page, plan, DOMAIN)
+    assert log(page, "saved") == [HOME]
+
+
+def test_a_delete_step_waits_for_the_late_answer_to_its_click(make_page):
+    page = make_page()
+    serve(page, dns_page(EDIT_SCRIPT, LATE_ROW,
+                         late("#lateRow", "form[name=formEditRecord] button.btn-danger", 1400)))
+    w._change(page, plan_write("delete", ROWS, type_="CNAME", host="meet", expect="target.example.net."), DOMAIN)
+    assert log(page, "deleted") == [MEET]
+    assert page.locator("#lateRow").evaluate("x => x.style.display") == "block"
+
+
+def test_every_page_is_read_after_its_late_render(make_page):
+    page = make_page()
+    serve(page, dns_page(PAGE_SCRIPT, LATE_ROW, "<div id='lateFirst' style='display: none'></div>",
+                         late("#lateFirst", None, 2900), late("#lateRow", "a.page-link", 1400)))
+    page.goto(s.dns_url_for(DOMAIN), wait_until="domcontentloaded")
+    pages = s.read_open_pages(page)
+    assert len(pages) > 1
+    assert 'id="lateFirst" style="display: block;"' in pages[0]
+    assert 'id="lateRow" style="display: block;"' not in pages[0]
+    assert 'id="lateRow" style="display: block;"' in pages[1]
 
 
 # --- Saved markup: each locator matches once; the edit form is hidden until its EDIT click ----
