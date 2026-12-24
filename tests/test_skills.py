@@ -15,6 +15,7 @@ import zoneedit_gate
 import zoneedit_server as srv
 import zoneedit_session
 import zoneedit_skills
+import zoneedit_tools
 from test_protocol_paths import REFUSAL, TOKEN, _run_client, _text, mount  # noqa: F401 (the fixture)
 
 REPO = Path(__file__).resolve().parent.parent
@@ -152,3 +153,49 @@ def test_selftest_runner_failure_text_reaches_no_log_record(mount, monkeypatch, 
     leaked = [record.name for record in caplog.records
               if marker in logging.Formatter().format(record)]
     assert leaked == []
+
+
+def test_a_plain_install_ships_every_skill_file():
+    """`pip install .` must give a server that starts: the skills folder ships beside the modules."""
+    import tomllib
+    st = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]
+    files = {p for p in (REPO / "skills").rglob("*") if p.is_file()}
+    assert st["packages"] == ["zoneedit_skill_files"] and st["package-dir"] == {"zoneedit_skill_files": "skills"}
+    assert files and files == {p for g in st["package-data"]["zoneedit_skill_files"] for p in (REPO / "skills").glob(g)}
+
+
+def test_every_documented_install_line_names_the_skills_extra():
+    docs = [REPO / "README.md", *(REPO / "docs").glob("*.md")]
+    lines = [line for p in docs for line in p.read_text(encoding="utf-8").splitlines() if re.search(r"mcp(\[skills\])?>=2", line)]
+    assert lines, "no install line found: the scan would be vacuous"
+    assert [line for line in lines if re.search(r"mcp>=2", line)] == []
+
+
+def test_the_skill_gives_both_spellings_of_each_login_error():
+    names = {"login_failed": "LoginFailed", "login_latched": "LoginLatched",
+             "second_factor_required": "SecondFactorRequired", "second_factor_rejected": "SecondFactorRejected"}
+    source = (REPO / "zoneedit_tools.py").read_text(encoding="utf-8")
+    for selftest_word, raised in names.items():
+        assert zoneedit_tools.safe_error(getattr(zoneedit_session, raised)()) == raised
+        assert f'"{selftest_word}"' in source
+        assert f"`{selftest_word}` or `{raised}`" in TEXT
+    assert zoneedit_session.PasswordResetRequired.error_type == "password_reset_required"
+
+
+def test_the_skill_never_tells_a_caller_to_resend_a_write_that_ran_out_of_time():
+    line = next(x for x in TEXT.splitlines() if x.startswith("- `RunDeadlineExceeded`"))
+    assert "On a read or a preview" in line and "`outcome` `unknown`" in line and "`zoneedit_records` first" in line
+
+
+def test_an_installed_copy_serves_only_its_own_skill_folder(tmp_path):
+    """Two servers installed in one venv: a neighbour's generic ``skills`` folder is never served."""
+    import importlib.util
+    for folder, name in (("zoneedit_skill_files", "ours"), ("skills", "theirs")):
+        (tmp_path / folder / name).mkdir(parents=True)
+        (tmp_path / folder / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: d\n---\n", encoding="utf-8")
+    copy = tmp_path / "zoneedit_skills.py"
+    copy.write_bytes((REPO / "zoneedit_skills.py").read_bytes())
+    spec = importlib.util.spec_from_file_location("installed_copy", copy)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert list(module.get_skill()["skills"]) == ["ours"]

@@ -232,14 +232,15 @@ def test_confirmed_write_maps_to_unknown_when_the_kill_fails(monkeypatch, make_e
         monkeypatch.setattr(s, name, value)
     monkeypatch.setattr(s, "KILL_GRACE_S", 0.2)
     monkeypatch.setattr(s, "_BLOCKED_UNTIL", 0.0)
-    finished = threading.Event()
+    finished, killed = threading.Event(), threading.Event()
 
     def hung_body(read):                             # ignores the kill; finishes inside the grace
-        threading.Event().wait(0.12)
+        killed.wait(30)                              # the kill, not a clock: a busy host cannot finish early
         finished.set()
         return "done"
 
     def failing_kill():
+        killed.set()
         raise make_error()
 
     monkeypatch.setattr(s, "_run_body", hung_body)

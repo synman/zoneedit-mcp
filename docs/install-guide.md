@@ -21,7 +21,7 @@ what they all need and the two local runs. Terms are in the [glossary](glossary.
 ```
 cd <path to this repo>
 python3 -m venv .venv && . .venv/bin/activate
-pip install "mcp>=2.4,<3" patchright
+pip install "mcp[skills]>=2.4,<3" patchright
 patchright install chrome
 ```
 

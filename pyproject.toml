@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zoneedit-mcp"
-version = "1.11.0"
+version = "1.11.1"
 description = "ZoneEdit DNS records over bearer-gated streamable HTTP (headless browser)"
 license = {text = "WTFPL"}
 requires-python = ">=3.11"
@@ -19,6 +19,13 @@ zoneedit-mcp = "zoneedit_server:main"
 
 [tool.setuptools]
 py-modules = ["zoneedit_gate", "zoneedit_vault", "zoneedit_totp", "zoneedit_panel", "zoneedit_session", "zoneedit_tools", "zoneedit_writes", "zoneedit_skills", "zoneedit_server"]
+packages = ["zoneedit_skill_files"]   # the skills folder, under a name no other server installs
+
+[tool.setuptools.package-dir]
+zoneedit_skill_files = "skills"
+
+[tool.setuptools.package-data]
+"zoneedit_skill_files" = ["*/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

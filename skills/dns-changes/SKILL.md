@@ -36,20 +36,20 @@ Update and delete act only on a row read in the same call. Name the row by `expe
 
 ## Login failures
 
-The server makes one login attempt per call. On an `error_type`:
+The server makes one login attempt per call. `zoneedit_selftest` returns the name in `error_type`. Every other tool raises `<tool> failed: <name>` and spells four of them differently. Both spellings are below, `zoneedit_selftest` first.
 
-- `login_failed`: stop. Report to the operator before any further login.
-- `password_reset_required`: the panel forces a password change. Nothing latches. The operator changes the password by hand and updates the vault. The next call logs in again.
-- `second_factor_required`: no usable seed is in the vault. Do not retry the login.
-- `second_factor_rejected`: the one submitted code was refused. Stop and report. Check `zoneedit_2fa_status`, where `seed` should read `present`.
-- `login_latched`: a login or code failure in the last 900 s blocks new logins. `zoneedit_2fa_status` shows `latch_seconds_left`. Wait it out, or clear the latch with `zoneedit_2fa_latch_clear`, and only after the operator agrees. Its preview does not log in.
+- `login_failed` or `LoginFailed`: stop. Report to the operator before any further login.
+- `password_reset_required` from any tool: the panel forces a password change. Nothing latches. The operator changes the password by hand and updates the vault. The next call logs in again.
+- `second_factor_required` or `SecondFactorRequired`: no usable seed is in the vault. Do not retry the login.
+- `second_factor_rejected` or `SecondFactorRejected`: the one submitted code was refused. Stop and report. Check `zoneedit_2fa_status`, where `seed` should read `present`.
+- `login_latched` or `LoginLatched`: a login or code failure in the last 900 s blocks new logins. `zoneedit_2fa_status` shows `latch_seconds_left`. Wait it out, or clear the latch with `zoneedit_2fa_latch_clear`, and only after the operator agrees. Its preview does not log in.
 
 A repeated failed login can lock the panel account, so never loop a failed login.
 
 ## Runs that stop
 
 - `RunBusy`: another run held the one browser for 170 s. Wait, then try once.
-- `RunDeadlineExceeded`: a run took more than 150 s and its browser was killed. It is never a credential failure. Wait, then try once.
+- `RunDeadlineExceeded`: a run took more than 150 s and its browser was killed. It is never a credential failure. On a read or a preview, wait, then try once. A confirmed write returns it as `outcome` `unknown`, so the change may have landed. Read the zone with `zoneedit_records` first and never resend blind.
 
 ## Refusal codes, grouped by what to do next
 
