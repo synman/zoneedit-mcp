@@ -9,7 +9,8 @@ description = "ZoneEdit DNS records over bearer-gated streamable HTTP (headless 
 license = {text = "WTFPL"}
 requires-python = ">=3.11"
 # Floor 2.4: the bearer gate overrides MCPServer.call_tool/read_resource/get_prompt.
-dependencies = ["mcp[skills]>=2.4,<3", "patchright"]
+# mcp sets the version floors of pydantic, pyyaml and uvicorn. They are named because the server imports them itself.
+dependencies = ["mcp[skills]>=2.4,<3", "patchright", "pydantic", "pyyaml", "uvicorn"]
 
 [project.optional-dependencies]
 test = ["pytest", "pytest-timeout", "pytest-xdist", "pyyaml"]

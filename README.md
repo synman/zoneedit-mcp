@@ -157,6 +157,8 @@ limit, so the size and the count are the bound.
 - `tests/test_clickpaths.py`: the shipped add, update, delete and pagination steps against the synthetic test pages in a real headless Chrome with the network off. Small scripts in `tests/fixtures/*.html` stand in for the panel's own JavaScript. It also pins the three shipped waits and drives a panel that answers just inside each of them. One strict `xfail` records that the add button scan takes the last match.
 - `tests/test_dynamic_writes_dom.py`: schema-driven add and update through a real offline Chrome against `tests/fixtures/write_model.html`.
 - `tests/test_logging.py`: the switch on a running server, a line for each thing the server does, and planted secrets and record values that must reach no line at DEBUG.
+- `tests/test_logging_conformity.py`: the logging rules held on the whole repository and through a real MCP client. `tests/log_reader.py`, `log_checks.py` and `log_bounds.py` are whole copies from a shared testing kit, never edited here.
+- `tests/test_dependencies.py`: `pyproject.toml`, the imports and the Dependencies section agree.
 - `tests/test_no_zone_in_code.py`: keeps the zone name and the DNS editor URL out of the serving modules.
 - `tests/test_session_hardening.py`, `tests/test_totp.py`, `tests/test_2fa_tools.py`: the run deadline and kill, the login and second factor, and the second-factor tools, all offline with fakes.
 
@@ -170,9 +172,9 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q   # python3 must be 3.11 or newer
 The tests use the synthetic pages in `tests/fixtures/` (invented data on example.com, written for the tests) and fake runners. They need no network and
 no vault. Three files start a real Chrome (channel `chrome`, headless, every request aborted except the
 synthetic pages): `tests/test_clickpaths.py`, `tests/test_schema_dom.py` and `tests/test_dynamic_writes_dom.py`.
-They skip themselves when Chrome cannot launch in three tries. The suite runs in parallel by default on at most 4 workers (`-n auto --maxprocesses 4 --dist worksteal` in `pyproject.toml`, needs `pytest-xdist` and `pytest-timeout`, both in the `test` extra). A test that hangs fails after 120 seconds. The full run takes about 12 seconds that way, and about 32 seconds with `-n 0` (577 passed, 1 xfailed both ways, measured 2026-12-24). For the fast offline run add
+They skip themselves when Chrome cannot launch in three tries. The suite runs in parallel by default on at most 4 workers (`-n auto --maxprocesses 4 --dist worksteal` in `pyproject.toml`, needs `pytest-xdist` and `pytest-timeout`, both in the `test` extra). A test that hangs fails after 120 seconds. The full run takes about 17 seconds that way, and about 49 seconds with `-n 0` (617 passed, 1 xfailed both ways, measured 2026-12-24). For the fast offline run add
 `--ignore=tests/test_clickpaths.py --ignore=tests/test_schema_dom.py --ignore=tests/test_dynamic_writes_dom.py`
-(502 tests, about 8 seconds, measured 2026-12-24).
+(542 tests, about 11 seconds, measured 2026-12-24).
 
 To serve over HTTP:
 
