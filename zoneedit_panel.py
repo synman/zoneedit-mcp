@@ -4,8 +4,11 @@ Every function accepts any string, including empty or garbage, and never raises 
 """
 from __future__ import annotations
 
+import logging
 import re
 from html.parser import HTMLParser
+
+log = logging.getLogger("zoneedit_mcp.panel")
 
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
          "source", "track", "wbr"}
@@ -138,6 +141,8 @@ def parse_records(html: str) -> list[dict]:
             "hash": row.attrs.get("data-hash", ""),
             "pending": _pending(row),
         })
+    log.debug("page parsed chars=%s rows=%s pending=%s", len(html or ""), len(records),
+              sum(r["pending"] for r in records))
     return records
 
 
@@ -147,6 +152,7 @@ def parse_total(html: str) -> int | None:
         match = re.search(r"Total:\s*(\d+)", _text(nav))
         if match:
             return int(match.group(1))
+    log.debug("page shows no total chars=%s", len(html or ""))
     return None
 
 

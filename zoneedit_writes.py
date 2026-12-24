@@ -9,8 +9,10 @@ never a filled value.
 """
 from __future__ import annotations
 
+import logging
 import re
 import subprocess
+import time
 from typing import Any, Callable
 
 from zoneedit_panel import parse_records, parse_total, parse_pages
@@ -30,6 +32,10 @@ from zoneedit_session import (
     settled_fields,
     valid_domain,
 )
+
+# A line here names an action, a step, a count, a time, an outcome or an error type. Never a host, a domain,
+# a record's content, a field's value, a row's hash or a name server.
+log = logging.getLogger("zoneedit_mcp.writes")
 
 DIG_NAME_SERVER_ARGS = ("+short", "+time=3", "+tries=1")
 LOAD_WAIT_MS = 3000
@@ -405,11 +411,16 @@ def _dig_nameservers(domain: str) -> list[str]:
     """The name servers from ``dig +short NS <domain>``, used when the zone shows none. Empty when
     ``dig`` is missing or times out."""
     args = ["dig", *DIG_NAME_SERVER_ARGS, "NS", domain]
+    started = time.monotonic()
     try:
         done = subprocess.run(args, capture_output=True, text=True, timeout=DIG_TIMEOUT_S, check=False)
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+    except (FileNotFoundError, subprocess.TimeoutExpired) as ex:
+        log.warning("dig name servers outcome=failed error=%s", type(ex).__name__)
         return []
-    return _ns_names(done.stdout.splitlines())
+    names = _ns_names(done.stdout.splitlines())
+    log.info("dig name servers outcome=ok exit=%s count=%s ms=%d", done.returncode, len(names),
+             (time.monotonic() - started) * 1000)
+    return names
 
 
 # --- DNS read-back (informative only) --------------------------------------------------------
@@ -428,19 +439,23 @@ def dns_readback(action: str, type_: str, host: str, needle: str, domain: str,
     ``({"error": "dig_unavailable"}, {})``. Neither fails the write.
     """
     if not nameservers:
+        log.warning("dig readback skipped reason=no_nameservers")
         return {"error": "no_nameservers"}, {}
     fqdn = domain if host == "@" else f"{host}.{domain}"
     target = _dns_norm(needle)
     readback: dict = {}
     matches: dict = {}
-    for ns in nameservers:
+    for number, ns in enumerate(nameservers, 1):
+        started = time.monotonic()
         args = ["dig", *DIG_NAME_SERVER_ARGS, f"@{ns}", fqdn, type_]
         try:
             done = subprocess.run(args, capture_output=True, text=True,
                                   timeout=DIG_TIMEOUT_S, check=False)
         except FileNotFoundError:
+            log.warning("dig readback outcome=failed error=dig_unavailable")
             return {"error": "dig_unavailable"}, {}
         except subprocess.TimeoutExpired:
+            log.warning("dig readback server=%s of=%s outcome=timeout", number, len(nameservers))
             readback[ns] = {"lines": [], "error": "timeout"}
             matches[ns] = False
             continue
@@ -448,6 +463,8 @@ def dns_readback(action: str, type_: str, host: str, needle: str, domain: str,
         readback[ns] = {"lines": lines}
         present = any(_dns_norm(line) == target for line in lines)
         matches[ns] = (not present) if action == "delete" else present
+        log.info("dig readback server=%s of=%s exit=%s lines=%s match=%s ms=%d", number, len(nameservers),
+                 done.returncode, len(lines), matches[ns], (time.monotonic() - started) * 1000)
     return readback, (matches if target else {})
 
 
@@ -469,6 +486,7 @@ def _row_scope(hash_: str) -> str:
 
 def _goto_dns(page: Any, domain: str, number: int = 1) -> None:
     """The DNS editor of ``domain`` (already validated by the caller's plan), page ``number``."""
+    log.debug("step editor_open page=%s", int(number))
     page.goto(dns_url_for(domain), wait_until="domcontentloaded")
     page.wait_for_timeout(LOAD_WAIT_MS)
     if number > 1:
@@ -489,6 +507,7 @@ def _click_add_button(page: Any) -> None:
     if not hits:
         raise WriteStepError("add_button")
     buttons.nth(hits[-1]).click(timeout=STEP_TIMEOUT_MS)
+    log.debug("step add_button clicked matches=%s", len(hits))
     page.wait_for_timeout(ACTION_WAIT_MS)
 
 
@@ -497,6 +516,7 @@ def _refuse_on_confirm(page: Any, scope: str) -> None:
     shown = page.locator(f"{scope} button.btn-warning:visible, "
                          f"{scope} [data-field^='warn_']:visible").count()
     if shown:
+        log.warning("panel shows a replace prompt: the run stops")
         raise PanelRefusal("replace_prompt_shown")
 
 
@@ -556,9 +576,11 @@ def _fill_values(page: Any, scope: str, type_: str, fields_schema: list, values:
         if not element.is_enabled():
             current = _norm(element.input_value()) or _norm(field.get("placeholder", ""))
             if current == _norm(values[name]):
+                log.debug("step field_kept: the form fixes it to the value asked for")
                 continue
             raise WriteStepError("field_disabled")
         _fill_field(page, scope, field, values[name], step)
+    log.debug("step fields_filled count=%s", len(values))
 
 
 def _select_ttl(page: Any, scope: str, label: str) -> None:
@@ -597,6 +619,7 @@ def _change(page: Any, plan: dict, domain: str, state: dict | None = None) -> No
     _goto_dns(page, domain, target.get("page", 1))
     _one(page, row, "row")
     _one(page, f"{row} button.btn-edit:visible", "edit_button").click(timeout=STEP_TIMEOUT_MS)
+    log.debug("step edit_button clicked")
     page.wait_for_timeout(ACTION_WAIT_MS)
     edit = f"{row} form[name=formEditRecord]:visible"
     if plan["action"] == "delete":
@@ -619,6 +642,7 @@ def _mark_final(state: dict | None) -> None:
     """Record that the final Save or Delete click has returned: the change may now be live."""
     if state is not None:
         state["final_clicked"] = True
+    log.info("final click done")
 
 
 def _perform(page: Any, plan: dict, state: dict, domain: str) -> None:
@@ -630,6 +654,7 @@ def _perform(page: Any, plan: dict, state: dict, domain: str) -> None:
 
 def _unknown(ex: BaseException, shown: dict) -> dict:
     """A failure after the final click: the outcome is indeterminate, never a refusal."""
+    log.error("write outcome=unknown action=%s error=%s: the change may be live", shown["action"], type(ex).__name__)
     out = {"ok": False, "confirmed": True, "outcome": "unknown", "message": UNKNOWN_MESSAGE,
            "error_type": type(ex).__name__, **shown}
     if isinstance(ex, WriteStepError):
@@ -639,6 +664,11 @@ def _unknown(ex: BaseException, shown: dict) -> dict:
 
 # --- Orchestration ---------------------------------------------------------------------------
 
+def _refused(action: str, reason: str, step: str = "") -> None:
+    """The log line of a write that stopped before its final click. ``reason`` is a refusal code."""
+    log.warning("write outcome=refused action=%s reason=%s step=%s", action, reason, step or "none")
+
+
 def _run(page: Any, *, action: str, type_: str, host: str, content: str, expect: str, expect_hash: str,
          ttl: str, prio: str, fields: dict | None, confirmed: bool, domain: str, state: dict) -> dict:
     """One run's body: open the named domain first, then the checks in order, then the write. ``state``
@@ -646,13 +676,17 @@ def _run(page: Any, *, action: str, type_: str, host: str, content: str, expect:
     try:
         active = open_domain(page, domain)
     except ValueError:
+        _refused(action, "bad_domain")
         return {"ok": False, "refused": "bad_domain", "domain": None}
     except (DomainRequired, UnknownDomain) as ex:
+        _refused(action, domain_refusal(ex)["refused"])
         return {**domain_refusal(ex), "domain": None}
     pages = read_open_pages(page)
     if read_bulk_save_off(page) is not True:
+        _refused(action, "bulk_save_on_or_unknown")
         return {"ok": False, "refused": "bulk_save_on_or_unknown", "domain": active}
     if not reread_complete(pages):
+        _refused(action, "incomplete_read")
         return {"ok": False, "refused": "incomplete_read", "domain": active}
     schema = None
     type_key = type_.strip().upper()
@@ -660,16 +694,20 @@ def _run(page: Any, *, action: str, type_: str, host: str, content: str, expect:
         try:
             schema = schema_open(page, type_)
         except UnknownRecordType:
+            _refused(action, "bad_type")
             return {"ok": False, "action": action, "refused": "bad_type", "domain": active}
         except SchemaUnavailable:
+            _refused(action, "schema_unavailable")
             return {"ok": False, "action": action, "refused": "schema_unavailable", "domain": active}
     plan = plan_write(action, _rows(pages), type_=type_, host=host, domain=active, content=content,
                       expect=expect, expect_hash=expect_hash, ttl=ttl, prio=prio, fields=fields,
                       schema=schema)
     if "refused" in plan:
+        _refused(action, plan["refused"])
         return {"ok": False, "action": action, **plan, "domain": active}
     shown = {"action": action, "before": plan["before"], "after": plan["after"], "domain": active,
              "values": plan["values"]}
+    log.info("write planned action=%s confirmed=%s", action, confirmed is True)
     if not confirmed:
         return {"ok": True, "confirmed": False, **shown}
     state["final_clicked"] = False
@@ -677,15 +715,18 @@ def _run(page: Any, *, action: str, type_: str, host: str, content: str, expect:
         _perform(page, plan, state, active)
     except PanelRefusal as ex:
         if not state["final_clicked"]:
+            _refused(action, ex.reason)
             return {"ok": False, "confirmed": True, "refused": ex.reason, **shown}
         return _unknown(ex, shown)
     except WriteStepError as ex:
         if not state["final_clicked"]:
+            _refused(action, "step_failed", ex.step)
             return {"ok": False, "confirmed": True, "refused": "step_failed", "step": ex.step,
                     **shown}
         return _unknown(ex, shown)
     except Exception as ex:
         if not state["final_clicked"]:
+            log.warning("write outcome=failed action=%s error=%s before the final click", action, type(ex).__name__)
             raise
         return _unknown(ex, shown)
     try:
@@ -695,6 +736,8 @@ def _run(page: Any, *, action: str, type_: str, host: str, content: str, expect:
         return _unknown(ex, shown)
     state["nameservers"] = nameservers_from_rows(_rows(after))
     verified = not diffs
+    log.log(logging.INFO if verified else logging.WARNING, "write outcome=%s action=%s differences=%s",
+            "verified" if verified else "not_verified", action, len(diffs))
     result = {"ok": verified, "confirmed": True, **shown,
               "panel_verified": verified, "verified": verified}
     if diffs:
@@ -710,6 +753,7 @@ def write_record(runner: Callable[[Callable[[Any], Any]], Any], action: str, *, 
     refused before any browser run. DNS read-back runs only after a verified panel write, against the
     name servers the zone shows, else the NS answer of ``dig``."""
     if domain and not valid_domain(domain):
+        log.warning("write outcome=refused action=%s reason=bad_domain", action)
         return {"ok": False, "refused": "bad_domain", "domain": None}
     state: dict = {}
 
@@ -723,6 +767,7 @@ def write_record(runner: Callable[[Callable[[Any], Any]], Any], action: str, *, 
     except RunDeadlineExceeded:
         if not confirmed:
             raise
+        log.error("write outcome=unknown action=%s error=RunDeadlineExceeded: the change may be live", action)
         # The cut run may have clicked the final save: the caller must read the zone before any retry.
         return {"ok": False, "confirmed": True, "outcome": "unknown", "message": UNKNOWN_MESSAGE,
                 "error_type": "RunDeadlineExceeded", "action": action, "domain": domain or None}

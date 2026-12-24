@@ -7,11 +7,15 @@ or included in an exception. Every failure raises VaultError naming the vault KE
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import sys
+import time
 
 from zoneedit_totp import totp
+
+log = logging.getLogger("zoneedit_mcp.vault")
 
 CLI_ENV = "ZONEEDIT_SECRETS_CLI"
 TIMEOUT_SECONDS = 15
@@ -32,7 +36,23 @@ def _cli() -> str:
 
 
 def get_secret(key: str) -> str:
-    """Resolve a vault entry. Raises VaultError on a miss, an empty value or a timeout."""
+    """Resolve a vault entry. Raises VaultError on a miss, an empty value or a timeout. One log line per
+    read: the entry's name, the outcome and the time, never a value or the CLI's stderr."""
+    started = time.monotonic()
+    outcome = "failed"
+    try:
+        value = _read_entry(key)
+        outcome = "ok"
+        return value
+    except VaultError as ex:
+        outcome = str(ex).split(":", 1)[0]
+        raise
+    finally:
+        log.log(logging.INFO if outcome == "ok" else logging.WARNING, "vault get key=%s outcome=%s ms=%d",
+                key, outcome, (time.monotonic() - started) * 1000)
+
+
+def _read_entry(key: str) -> str:
     if not key or not key.strip():
         raise VaultError("vault_key_missing")
     cli = _cli()
@@ -43,6 +63,7 @@ def get_secret(key: str) -> str:
             text=True,
             timeout=TIMEOUT_SECONDS,
         )
+        log.debug("vault cli ended exit=%s", out.returncode)
     except UnicodeDecodeError as ex:
         raise VaultError(f"vault_decode_error:{key}:{type(ex).__name__}") from None
     except (OSError, subprocess.SubprocessError) as ex:
@@ -62,6 +83,7 @@ def _unwrap(key: str, raw: str, preferred: str) -> str:
     try:
         data = json.loads(raw)
     except ValueError:
+        log.debug("vault entry is plain text key=%s", key)
         return raw
     if not isinstance(data, dict):
         return raw
@@ -70,6 +92,7 @@ def _unwrap(key: str, raw: str, preferred: str) -> str:
         candidate = data.get(field)
         if isinstance(candidate, str) and candidate:
             return candidate
+    log.warning("vault entry has no usable field key=%s", key)
     raise VaultError(f"vault_field_missing:{key}")
 
 
@@ -88,11 +111,13 @@ def get_totp_seed() -> str:
     try:
         data = json.loads(raw)
     except ValueError:
+        log.debug("vault entry is plain text key=%s", TOTP_SEED_KEY)
         data = None
     if isinstance(data, dict):
         seed = next((data[f] for f in ("seed", "value")
                      if isinstance(data.get(f), str) and data.get(f)), None)
         if seed is None:
+            log.warning("vault entry has no usable field key=%s", TOTP_SEED_KEY)
             raise VaultError(f"vault_field_missing:{TOTP_SEED_KEY}")
     else:
         seed = raw
@@ -100,5 +125,6 @@ def get_totp_seed() -> str:
     try:
         totp(seed, 0)
     except ValueError:
+        log.warning("vault seed is not valid base32 key=%s", TOTP_SEED_KEY)
         raise VaultError(f"vault_seed_invalid:{TOTP_SEED_KEY}") from None
     return seed

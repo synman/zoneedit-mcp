@@ -101,6 +101,7 @@ check are in the [install guide](install-guide.md#2a-set-up-the-second-factor-to
 
 - Replace a record. No code path clicks the panel's Confirm button or the zone-level save.
 - Return, log or accept a credential, a second-factor seed or a code.
+- Log a domain, a host or a record's content.
 - Retry a login. A repeated failed login can lock the panel account.
 - Touch DNS outside the account's own panel.
 

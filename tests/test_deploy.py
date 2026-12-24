@@ -89,7 +89,8 @@ def test_compose_has_a_secretless_healthcheck_and_capped_logs():
     svc = yaml.safe_load(COMPOSE.read_text())["services"]["zoneedit-mcp"]
     hc = svc["healthcheck"]
     assert hc["test"][0] == "CMD" and "8768" in hc["test"][-1]
-    assert svc["logging"] == {"driver": "json-file", "options": {"max-size": "10m", "max-file": "3"}}
+    assert svc["logging"] == {"driver": "json-file", "options": {"max-size": "10m", "max-file": "3", "compress": "true"}}
+    assert svc["environment"]["ZONEEDIT_LOG_SWITCH"] == "/tmp/log-switch"   # a path the container can write
 
 
 def test_site_example_admin_deploy_dir_is_the_compose_directory():

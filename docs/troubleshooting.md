@@ -27,6 +27,11 @@ call, and a repeated failed login can lock the panel account. Report to the oper
 `zoneedit_2fa_status` shows `latch_seconds_left`, `last_second_factor` and whether the seed is present, by name
 only. It never logs in.
 
+## See more of what the server did
+
+Read the server's log, and raise its detail while it runs. The README [Logs](../README.md#logs) section has the two
+commands. A run that stops names its step, its page and the error type, never a value.
+
 ## Slow or stuck runs
 
 | Symptom | Cause | Action |

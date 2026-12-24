@@ -24,7 +24,7 @@ RUN pip install --no-cache-dir "mcp[skills]==2.4.0" "patchright==1.64.3" "crypto
     && useradd --create-home --uid 10001 zoneedit
 
 WORKDIR /app
-COPY zoneedit_server.py zoneedit_gate.py zoneedit_vault.py zoneedit_totp.py zoneedit_panel.py zoneedit_session.py zoneedit_tools.py zoneedit_writes.py zoneedit_skills.py ./
+COPY zoneedit_server.py zoneedit_gate.py zoneedit_vault.py zoneedit_totp.py zoneedit_panel.py zoneedit_session.py zoneedit_tools.py zoneedit_writes.py zoneedit_skills.py zoneedit_log_switch.py ./
 COPY skills ./skills
 
 USER zoneedit

@@ -9,6 +9,7 @@ query string. Patchright error messages echo filled values, so they are never ke
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import re
@@ -21,6 +22,10 @@ from typing import Any, Callable
 from zoneedit_panel import parse_pages
 from zoneedit_totp import seconds_left, totp
 from zoneedit_vault import VaultError, get_credentials, get_totp_seed
+
+# A line here names a step, a count, a time, an outcome or an error type. Never a domain, a url, a page's
+# text, a field's value, a login or a code.
+log = logging.getLogger("zoneedit_mcp.session")
 
 USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -245,6 +250,7 @@ def read_domains(page: Any) -> dict:
         if valid_domain(value) and value not in domains:
             domains.append(value)
     total = listing["total"]
+    log.info("domain list read count=%s total=%s", len(domains), total)
     return {
         "domains": domains,
         "total": total,
@@ -259,15 +265,19 @@ def open_domain(page: Any, domain: str = "") -> str:
     requested. An empty name uses the account's only domain; with several it raises DomainRequired, with
     none UnknownDomain([]). The editor is always opened at dns_url_for(domain) and must show that domain."""
     if domain and not valid_domain(domain):
+        log.warning("domain refused reason=bad_domain")
         raise ValueError("bad_domain")
     state = read_domains(page)
     if not domain:
         if len(state["domains"]) > 1:
+            log.info("domain refused reason=domain_required")
             raise DomainRequired(state["domains"])
         if not state["domains"]:
+            log.warning("domain refused reason=none_listed")
             raise UnknownDomain([])
         domain = state["domains"][0]
     elif domain not in state["domains"]:
+        log.warning("domain refused reason=unknown_domain")
         raise UnknownDomain(state["domains"])
     return _open_editor(page, domain, state["domains"])
 
@@ -278,12 +288,15 @@ def _open_editor(page: Any, domain: str, listed: list[str]) -> str:
     page.goto(dns_url_for(domain), wait_until="domcontentloaded")
     page.wait_for_selector("#selectDomain", timeout=20000)
     if page.evaluate(EDITOR_SELECTED_JS) != domain:
+        log.warning("editor shows another domain than the one asked for")
         raise UnknownDomain(listed)
+    log.debug("editor open")
     return domain
 
 
 def read_settings(page: Any) -> dict:
     """The editor's switch states and the selected paging size. Nothing else on the page is read."""
+    log.debug("reading the editor settings")
     return page.evaluate(SETTINGS_JS)
 
 
@@ -305,16 +318,19 @@ class SchemaUnavailable(Exception):
 def settled_fields(page: Any, type_text: str) -> tuple[list, bool]:
     """Read the add form's fields up to MAX_SETTLE_TRIES times, SETTLE_MS apart, for the type already selected.
     The form counts as settled only when the type select shows ``type_text`` and at least one field is present."""
-    for _ in range(MAX_SETTLE_TRIES):
+    for number in range(1, MAX_SETTLE_TRIES + 1):
         page.wait_for_timeout(SETTLE_MS)
         fields = page.evaluate(CAPTURE_FIELDS_JS)
         if fields and page.evaluate(SELECTED_TYPE_JS) == type_text:
+            log.debug("type form settled try=%s fields=%s", number, len(fields))
             return fields, True
+    log.warning("type form did not settle tries=%s", MAX_SETTLE_TRIES)
     return [], False
 
 
 def _type_fields(page: Any, option: dict) -> tuple[list, bool]:
     """Select one type, then read its form until it settles (see ``settled_fields``)."""
+    log.debug("type selected type=%s", option["text"])   # the panel's own name for it, never the caller's text
     page.locator(TYPE_SELECT).select_option(value=option["value"], timeout=15000)
     return settled_fields(page, option["text"])
 
@@ -323,7 +339,9 @@ def _open_add_form(page: Any) -> list:
     """Click the add button, wait for the type select, and return the type options (value and text)."""
     page.locator("#addBtn").click(timeout=15000)
     page.wait_for_selector(TYPE_SELECT, state="visible", timeout=20000)
-    return page.evaluate(TYPE_OPTIONS_JS)
+    options = page.evaluate(TYPE_OPTIONS_JS)
+    log.debug("add form open types=%s", len(options))
+    return options
 
 
 def ttl_labels(fields: list) -> list[str]:
@@ -352,6 +370,7 @@ def _open_add_form_for(page: Any, record_type: str) -> list:
     """The type options after the add button is clicked; raises UnknownRecordType when none matches."""
     options = _open_add_form(page)
     if not any(option["text"].upper() == record_type.upper() for option in options):
+        log.warning("record type refused reason=unknown_record_type")
         raise UnknownRecordType([option["text"] for option in options])
     return options
 
@@ -368,6 +387,7 @@ def read_schema(page: Any, domain: str = "", record_type: str = "") -> dict:
     if record_type:
         options = [option for option in options if option["text"].upper() == record_type.upper()]
         if not options:
+            log.warning("record type refused reason=unknown_record_type")
             raise UnknownRecordType(type_names)
     types: dict = {}
     unsettled: list[str] = []
@@ -382,6 +402,7 @@ def read_schema(page: Any, domain: str = "", record_type: str = "") -> dict:
         ttl = next((f for f in shaped if f["name"] == "ttl" and f["kind"] == "select"), None)
         if ttl_options is None and ttl is not None:
             ttl_options = list(ttl["options"])
+    log.info("schema read types=%s unsettled=%s", len(types), len(unsettled))
     return {
         "domain": active,
         "type_names": type_names,
@@ -396,6 +417,7 @@ def read_schema(page: Any, domain: str = "", record_type: str = "") -> dict:
 
 def login(page: Any, user: str, password: str) -> None:
     """Fill the visible login fields once and submit. No retry."""
+    log.debug("login page opening")
     page.goto(LOGIN_URL, wait_until="domcontentloaded")
     page.wait_for_timeout(2000)
     page.locator("input[type=email]:visible, input[type=text]:visible").first.fill(
@@ -403,12 +425,16 @@ def login(page: Any, user: str, password: str) -> None:
     page.locator("input[type=password]:visible").first.fill(password, timeout=15000)
     page.locator("button[type=submit]:visible, input[type=submit]:visible").first.click(
         timeout=15000)
+    log.info("login submitted")
     page.wait_for_load_state("domcontentloaded")
     page.wait_for_timeout(3000)
     if "tfa" in page.url:
+        log.info("login outcome=second_factor_asked")
         raise SecondFactorRequired()
     if "login" in page.url:
+        log.warning("login outcome=failed")
         raise LoginFailed()
+    log.info("login outcome=ok")
 
 
 def _counter(at: float) -> int:
@@ -430,12 +456,15 @@ def answer_second_factor(page: Any) -> None:
     try:
         seed = get_totp_seed()
     except VaultError:
+        log.warning("second factor not answered reason=no_usable_seed")
         raise SecondFactorRequired() from None
     now = time.time()
     if _LAST_SUBMITTED_COUNTER is not None and _counter(now) <= _LAST_SUBMITTED_COUNTER:
+        log.info("second factor waits for the next step reason=step_used")
         page.wait_for_timeout(int((seconds_left(now, TOTP_STEP_S) + 1) * 1000))
         now = time.time()
     elif seconds_left(now, TOTP_STEP_S) < TOTP_MIN_LEFT_S:
+        log.info("second factor waits for the next step reason=step_ending")
         page.wait_for_timeout(int((seconds_left(now, TOTP_STEP_S) + 1) * 1000))
         now = time.time()
     code = totp(seed, now, step=TOTP_STEP_S)
@@ -446,11 +475,14 @@ def answer_second_factor(page: Any) -> None:
         submit.first.click(timeout=15000)
     else:
         page.keyboard.press("Enter")
+    log.info("second factor submitted")
     page.wait_for_load_state("domcontentloaded")
     page.wait_for_timeout(3000)
     if "tfa" in page.url or "login" in page.url:
+        log.warning("second factor outcome=rejected")
         raise SecondFactorRejected()
     _LAST_SECOND_FACTOR = "answered"
+    log.info("second factor outcome=ok")
 
 
 def _login_and_second_factor(page: Any, user: str, password: str) -> None:
@@ -465,8 +497,10 @@ def _login_and_second_factor(page: Any, user: str, password: str) -> None:
             _LAST_SECOND_FACTOR = "not_asked"
     except (LoginFailed, SecondFactorRejected):
         _BLOCKED_UNTIL = _clock() + LATCH_S
+        log.warning("login latch set seconds=%s", LATCH_S)
         raise
     if PASSWORD_RESET_PATH in str(getattr(page, "url", "") or ""):
+        log.warning("login landed on the forced password reset page")
         raise PasswordResetRequired()
 
 
@@ -489,6 +523,7 @@ def clear_latch() -> int:
     global _BLOCKED_UNTIL
     left = max(0, math.ceil(_BLOCKED_UNTIL - _clock()))
     _BLOCKED_UNTIL = 0.0
+    log.warning("login latch cleared seconds_left=%s", left)
     return left
 
 
@@ -515,6 +550,8 @@ def read_open_pages(page: Any) -> list[str]:
             has_text=re.compile(rf"^\s*{number}\s*$")).first.click(timeout=15000)
         page.wait_for_timeout(PAGE_WAIT_MS)
         pages.append(page.content())
+        log.debug("page read number=%s of=%s", number, expected)
+    log.info("editor read pages=%s", len(pages))
     return pages
 
 
@@ -540,8 +577,11 @@ def read_bulk_save_off(page: Any) -> bool | None:
     """
     switch = page.locator(_BULK_SAVE)
     if switch.count() != 1:
+        log.warning("bulk save state unknown: not exactly one switch")
         return None
-    return not switch.is_checked(timeout=15000)
+    off = not switch.is_checked(timeout=15000)
+    log.debug("bulk save off=%s", off)
+    return off
 
 
 def read_first_page_with_bulk(page: Any, domain: str = "") -> tuple[str, bool | None, str]:
@@ -552,6 +592,7 @@ def read_first_page_with_bulk(page: Any, domain: str = "") -> tuple[str, bool | 
     try:
         active = open_domain(page, domain)
     except DomainRequired as ex:
+        log.info("no domain named: the first listed one is opened")
         active = _open_editor(page, ex.domains[0], ex.domains)
     html = _page_one(page)
     return html, read_bulk_save_off(page), active
@@ -562,8 +603,19 @@ def _final_url(page: Any) -> str:
         return ""
     try:
         return str(page.url).split("?", 1)[0]
-    except Exception:
+    except Exception as ex:
+        log.debug("final url not readable error=%s", type(ex).__name__)
         return ""
+
+
+_PAGE_NAMES = {"/login.php": "login", PASSWORD_RESET_PATH: "password_reset",
+               "/manage/domains/index.php": "domain_list", "/manage/domains/dns/index.php": "editor"}
+
+
+def _page_name(url: str) -> str:
+    """The panel page a url is, as one of a few fixed names, so a log line never holds a url."""
+    path = re.sub(r"^https?://[^/]*", "", url)
+    return _PAGE_NAMES.get(path) or ("second_factor" if "tfa" in path else "other" if url else "none")
 
 
 def user_agent_for(browser: Any) -> str:
@@ -582,6 +634,7 @@ def _run_body(read: Callable[[Any], Any]) -> Any:
     global _LAST_SECOND_FACTOR
     _LAST_SECOND_FACTOR = None
     if _clock() < _BLOCKED_UNTIL:
+        log.warning("run refused reason=login_latched")
         raise LoginLatched()
     user, password = get_credentials()
     page = None
@@ -591,6 +644,7 @@ def _run_body(read: Callable[[Any], Any]) -> Any:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
                 channel="chrome", headless=True, args=chrome_args())
+            log.info("browser started")
             try:
                 ua = user_agent_for(browser)
                 context = browser.new_context(user_agent=ua, viewport=VIEWPORT)
@@ -603,11 +657,13 @@ def _run_body(read: Callable[[Any], Any]) -> Any:
                 return read(page)
             finally:
                 browser.close()
+                log.debug("browser closed")
     except (SecondFactorRequired, LoginFailed, SecondFactorRejected, LoginLatched, PasswordResetRequired):
         raise
     except Exception as ex:
         error_type = type(ex).__name__
         url = _final_url(page)
+    log.warning("browser step failed error=%s page=%s", error_type, _page_name(url))
     raise SessionError(error_type, url)
 
 
@@ -616,6 +672,7 @@ def _worker(read: Callable[[Any], Any], box: dict) -> None:
     try:
         box["r"] = ("ok", _run_body(read))
     except BaseException as ex:
+        log.debug("run ended early error=%s", type(ex).__name__)
         box["r"] = ("err", ex)
 
 
@@ -638,6 +695,7 @@ def _parse_ps(text: str) -> dict[int, int]:
         try:
             parents[int(fields[0])] = int(fields[1])
         except ValueError:
+            log.debug("a ps line is not two numbers")
             continue
     return parents
 
@@ -650,6 +708,7 @@ def _process_parents() -> dict[int, int]:
     except OSError:
         done = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True,
                               timeout=5, check=False)
+        log.debug("process table read from ps exit=%s", done.returncode)
         if done.returncode != 0:
             raise OSError("ps failed")
         return _parse_ps(done.stdout)
@@ -660,7 +719,8 @@ def _process_parents() -> dict[int, int]:
         try:
             with open(os.path.join(_PROC, name, "stat"), encoding="ascii", errors="replace") as handle:
                 text = handle.read()
-        except OSError:
+        except OSError as ex:
+            log.debug("a process ended while it was read error=%s", type(ex).__name__)
             continue
         parents[int(name)] = _parent_from_stat(text)
     return parents
@@ -689,8 +749,10 @@ def _kill_descendants() -> int:
         try:
             os.kill(pid, signal.SIGKILL)
             signalled += 1
-        except (ProcessLookupError, PermissionError):
+        except (ProcessLookupError, PermissionError) as ex:
+            log.debug("a browser process was not killed pid=%s error=%s", pid, type(ex).__name__)
             continue
+    log.warning("browser processes killed count=%s of=%s", signalled, len(found))
     return signalled
 
 
@@ -703,8 +765,12 @@ def run(read: Callable[[Any], Any]) -> Any:
     arrives after the deadline is discarded with its box.
     """
     global _LEAKED_WORKERS, _KILL_FAILURES
+    asked = time.monotonic()
     if not _LOCK.acquire(timeout=LOCK_WAIT_S):
+        log.warning("run refused reason=busy waited_s=%s", LOCK_WAIT_S)
         raise RunBusy()
+    started = time.monotonic()
+    log.debug("run started waited_ms=%d", (started - asked) * 1000)
     try:
         box: dict = {}
         worker = threading.Thread(target=_worker, args=(read, box), daemon=True,
@@ -712,17 +778,23 @@ def run(read: Callable[[Any], Any]) -> Any:
         worker.start()
         worker.join(RUN_DEADLINE_S)
         if worker.is_alive():
+            log.error("run passed its deadline seconds=%s", RUN_DEADLINE_S)
             try:
                 _kill_descendants()
-            except Exception:
+            except Exception as ex:
+                log.error("browser processes not killed error=%s", type(ex).__name__)
                 _KILL_FAILURES += 1      # a failed kill never replaces the deadline outcome
             worker.join(KILL_GRACE_S)
             if worker.is_alive():
                 _LEAKED_WORKERS += 1
+                log.error("a worker is still alive after the kill leaked=%s", _LEAKED_WORKERS)
             raise RunDeadlineExceeded()
         kind, value = box["r"]
+        took = (time.monotonic() - started) * 1000
         if kind == "err":
+            log.warning("run outcome=failed error=%s ms=%d", type(value).__name__, took)
             raise value
+        log.info("run outcome=ok ms=%d", took)
         return value
     finally:
         _LOCK.release()

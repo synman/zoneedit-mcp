@@ -8,11 +8,15 @@ Configuration (environment, none secret):
     ZONEEDIT_PORT          bind port, default 8768.
     ZONEEDIT_ALLOWED_HOSTS comma-separated extra Host names accepted behind an ingress.
     ZONEEDIT_SECRETS_CLI   the vault CLI (secrets.py) used to read the panel credentials.
+    ZONEEDIT_LOG_LEVEL     the log level at start: DEBUG, INFO (default) or WARNING.
+    ZONEEDIT_LOG_SWITCH    a file that changes the level while the server runs, default
+                           ``~/.config/log-switch/zoneedit`` (``zoneedit_log_switch``).
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import os
 import sys
 from typing import Annotated
@@ -30,15 +34,17 @@ from zoneedit_gate import (
     TRANSPORT_ENV,
     BearerContextMiddleware,
     GatedMCPServer,
-    configure_call_log,
     configured_hash,
     is_stdio_transport,
+    start_logging,
 )
+
+log = logging.getLogger("zoneedit_mcp.server")
 
 # This app's version-of-record, semver, bumped by hand with every change to a serving module
 # (hooks/version_bump_gate.py enforces the bump). build_server passes it as MCPServer(version=...),
 # which is what initialize reports. Never derive it from a library or package metadata.
-__version__ = "1.11.1"
+__version__ = "1.12.0"
 
 DEFAULT_BIND_HOST = "127.0.0.1"
 DEFAULT_PORT = 8768
@@ -536,17 +542,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     os.environ[TRANSPORT_ENV] = args.transport
-    configure_call_log()
+    # stderr only: stdout is the stdio MCP channel. Every transport logs its calls.
+    start_logging()
+    log.info("zoneedit-mcp %s starting transport=%s", __version__, args.transport)
     if args.transport == "stdio":
         mcp.run(transport="stdio")
         return 0
 
     if configured_hash() is None:
-        print(
-            f"zoneedit-mcp: refusing to start the HTTP mount: {HASH_ENV} is unset or is not a "
-            "64-character SHA-256 hex digest (fail closed)",
-            file=sys.stderr,
-        )
+        log.error("refusing to start the HTTP mount: %s is unset or is not a 64-character SHA-256 hex "
+                  "digest (fail closed)", HASH_ENV)
         return 2
 
     import uvicorn
@@ -554,7 +559,10 @@ def main(argv: list[str] | None = None) -> int:
     host = os.environ.get("ZONEEDIT_BIND_HOST", DEFAULT_BIND_HOST)
     port = int(os.environ.get("ZONEEDIT_PORT", DEFAULT_PORT))
     app = build_http_app(mcp, os.environ.get("ZONEEDIT_ALLOWED_HOSTS", ""))
-    uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="info")).run()
+    # Uvicorn sets up no logging of its own: its access line goes to stdout and quotes the path a client
+    # sent. BearerContextMiddleware logs each request by route name instead.
+    log.info("zoneedit-mcp listening port=%s", port)
+    uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_config=None, access_log=False)).run()
     return 0
 
 

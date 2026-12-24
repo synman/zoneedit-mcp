@@ -141,7 +141,7 @@ def test_selftest_runner_failure_text_reaches_no_log_record(mount, monkeypatch, 
         raise RuntimeError(marker)
 
     monkeypatch.setattr(zoneedit_session, "run", raiser)
-    zoneedit_gate.configure_call_log()
+    zoneedit_gate.start_logging()
     caplog.set_level(logging.DEBUG)
 
     async def call(client):

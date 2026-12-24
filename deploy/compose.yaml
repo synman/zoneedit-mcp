@@ -30,6 +30,7 @@ services:
       ZONEEDIT_ALLOWED_HOSTS: ${ZONEEDIT_ALLOWED_HOSTS:?set in site.vars}
       ZONEEDIT_SECRETS_CLI: /opt/vault-cli/services/secrets.py
       ZONEEDIT_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage
+      ZONEEDIT_LOG_SWITCH: /tmp/log-switch   # write DEBUG into it to see more, delete it to go back; no restart
       NVAULT_VAULT_PATH: /vault/zoneedit-mcp.vault
       NVAULT_MASTER_KEY_FILE: /vault/zoneedit-mcp.key
     volumes:
@@ -48,3 +49,4 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+        compress: "true"

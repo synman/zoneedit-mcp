@@ -16,19 +16,22 @@ Only the SHA-256 of the token is configured; a presented bearer is hashed and co
 """
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import hashlib
 import hmac
 import logging
 import os
 import re
-import sys
+import time
 from typing import Any
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 from mcp.shared.exceptions import MCPError
 from mcp.types import INVALID_REQUEST
+
+from zoneedit_log_switch import Switch
 
 HASH_ENV = "ZONEEDIT_BEARER_SHA256"
 TRANSPORT_ENV = "ZONEEDIT_TRANSPORT"
@@ -37,7 +40,9 @@ SHARED = "shared"
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 
-# One record per call that passed the gate: tool name and principal name, nothing else.
+PACKAGE = "zoneedit_mcp"
+log = logging.getLogger("zoneedit_mcp.gate")
+# One record per tool call: tool name, principal name, outcome, time and error type, nothing else.
 call_log = logging.getLogger("zoneedit_mcp.calls")
 # The tool name is client-supplied and is logged before MCPServer validates it, so only a plain
 # identifier is written; anything else is replaced.
@@ -73,15 +78,45 @@ def verify_bearer(presented: str | None) -> bool:
     return identify_bearer(presented) is not None
 
 
-def configure_call_log() -> None:
-    """Send the per-call record to stderr (stdout is the stdio MCP channel). Idempotent."""
-    if not call_log.handlers:
-        handler = logging.StreamHandler(sys.stderr)
-        handler.setFormatter(logging.Formatter("%(asctime)s %(name)s %(message)s"))
-        call_log.addHandler(handler)
-    call_log.setLevel(logging.INFO)
+_switch: Switch | None = None
+
+
+def start_logging() -> Switch:
+    """The process's one logging setup: every line to stderr (stdout is the stdio MCP channel), the
+    start level from ``ZONEEDIT_LOG_LEVEL``, the switch file from ``ZONEEDIT_LOG_SWITCH``."""
+    global _switch
+    # MCPServer's constructor set up logging already, with no time or level in a line, and the first
+    # setup wins. Its handler goes, so that this one is the only one.
+    root = logging.getLogger()
+    for handler in [h for h in root.handlers if type(h) is logging.StreamHandler or type(h).__module__.startswith("rich")]:
+        root.removeHandler(handler)
+    _switch = Switch("ZONEEDIT", package=PACKAGE).start()
     # The SDK's own INFO line quotes a tool's error text, which can echo a refused argument.
     logging.getLogger("mcp.server.mcpserver.server").setLevel(logging.WARNING)
+    return _switch
+
+
+def check_log_switch() -> None:
+    """Follow the switch file, on each request and each tool call. At most one stat a second."""
+    if _switch is not None:
+        _switch.check()
+
+
+def _log_request(scope: dict, status: int, started: float) -> None:
+    """One line per HTTP request, by route name only, never the path a client sent. An MCP request is
+    DEBUG, because the call it carries has its own line."""
+    route = "mcp" if scope.get("path", "").rstrip("/") == "/mcp" else "other"
+    level = logging.WARNING if status >= 500 or not status else logging.DEBUG if route == "mcp" else logging.INFO
+    method = scope.get("method", "")
+    log.log(level, "http method=%s route=%s status=%s ms=%d",
+            method if _LOGGABLE_NAME.fullmatch(method) else "<invalid>", route, status, (time.monotonic() - started) * 1000)
+
+
+def _error_type(exc: BaseException) -> str:
+    """The type of the error a tool raised, seen through the ToolError it reaches the SDK as."""
+    while isinstance(exc, ToolError) and (exc.__cause__ or exc.__context__) is not None:
+        exc = exc.__cause__ or exc.__context__
+    return type(exc).__name__
 
 
 def is_stdio_transport() -> bool:
@@ -109,12 +144,22 @@ class BearerContextMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        check_log_switch()
+        started, status = time.monotonic(), 0
+
+        async def watched(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
         principal = identify_bearer(_bearer_from_scope(scope))
         reset = _bearer_verified.set(principal is not None)
         reset_principal = _principal.set(principal)
         try:
-            await self.app(scope, receive, send)
+            await self.app(scope, receive, watched)
         finally:
+            _log_request(scope, status, started)
             _principal.reset(reset_principal)
             _bearer_verified.reset(reset)
 
@@ -134,18 +179,41 @@ class GatedMCPServer(MCPServer):
             raise ToolError(_REFUSAL)
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None):
-        self._require_bearer()
+        # The one wrapper that logs every tool call, so a new tool is covered the day it is added.
+        check_log_switch()
         logged = name if _LOGGABLE_NAME.fullmatch(name) else "<invalid-name>"
-        call_log.info("tool=%s principal=%s", logged, _principal.get() or "stdio")
-        return await super().call_tool(name, arguments, context=context)
+        try:
+            self._require_bearer()
+        except ToolError:
+            call_log.warning("tool=%s principal=none outcome=refused", logged)
+            raise
+        principal = _principal.get() or "stdio"
+        call_log.debug("tool=%s principal=%s outcome=started", logged, principal)
+        started = time.monotonic()
+        try:
+            result = await super().call_tool(name, arguments, context=context)
+        except BaseException as exc:
+            # The type only: the text can quote an argument the call was refused for.
+            call_log.warning("tool=%s principal=%s outcome=%s ms=%d error=%s", logged, principal,
+                             "cancelled" if isinstance(exc, asyncio.CancelledError) else "failed",
+                             (time.monotonic() - started) * 1000, _error_type(exc))
+            raise
+        call_log.info("tool=%s principal=%s outcome=ok ms=%d", logged, principal, (time.monotonic() - started) * 1000)
+        return result
 
     async def read_resource(self, *args: Any, **kwargs: Any):
+        check_log_switch()
         if not is_stdio_transport() and not _bearer_verified.get():
+            log.warning("resource read refused")
             raise ResourceError(_REFUSAL)
+        log.info("resource read principal=%s", _principal.get() or "stdio")
         return await super().read_resource(*args, **kwargs)
 
     async def get_prompt(self, *args: Any, **kwargs: Any):
         # A protocol error carries the refusal text to the client, not "Internal server error".
+        check_log_switch()
         if not is_stdio_transport() and not _bearer_verified.get():
+            log.warning("prompt read refused")
             raise MCPError(code=INVALID_REQUEST, message=_REFUSAL)
+        log.info("prompt read principal=%s", _principal.get() or "stdio")
         return await super().get_prompt(*args, **kwargs)

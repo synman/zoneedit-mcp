@@ -103,6 +103,8 @@ package this table does not name.
 | `ZONEEDIT_ALLOWED_HOSTS` | Comma-separated extra Host names accepted behind an ingress. |
 | `ZONEEDIT_SECRETS_CLI` | Path to a vault CLI script used to read the panel credentials. The server runs `python <cli> get <entry>` and reads the value from stdout, raw or as JSON. In the container compose sets it to `/opt/vault-cli/services/secrets.py`. |
 | `ZONEEDIT_CHROME_ARGS` | Extra Chromium flags, whitespace-split, read at call time. Compose sets `--no-sandbox --disable-dev-shm-usage`. |
+| `ZONEEDIT_LOG_LEVEL` | Log level at start: `DEBUG`, `INFO` (default) or `WARNING`. |
+| `ZONEEDIT_LOG_SWITCH` | The file that changes the level while the server runs, default `~/.config/log-switch/zoneedit`. Compose sets `/tmp/log-switch`. See [Logs](#logs). |
 | `ZONEEDIT_ADMIN_DEPLOY_DIR`, `ZONEEDIT_ADMIN_SSH_ENTRY` | For `deploy/zoneedit_admin.py` only (run on the machine that holds the main vault): the NAS deploy directory and the vault entry holding the NAS `ssh_cmd`. For this deployment `/srv/zoneedit-mcp/deploy` and `nas-ssh`; `ZONEEDIT_SECRETS_CLI` there is the main vault's `secrets.py`. |
 
 The panel credentials are the vault entries `zoneedit-panel-username` and
@@ -112,6 +114,30 @@ read in-process at call time and never returned. The seed is plain RFC 6238, so 
 Setup end to end is in the [install guide](docs/install-guide.md#2a-set-up-the-second-factor-totp). The seed and each six-digit code are never a tool
 argument, logged, returned or echoed. The ZoneEdit code page was met and answered live on 2026-11-02:
 `zoneedit_selftest` reported `second_factor: answered` and `seed: present`. A live selftest shows that state every time.
+
+## Logs
+
+The server writes every line to standard error, so in Docker `docker logs zoneedit-mcp` shows them. From the log alone you
+can tell what it did: one line per tool call with its name, outcome and time, and lines for each vault read, login, browser
+run, record read, write and `dig` query.
+
+No line holds a login, a code, a token, a url, a domain, a host, a record's content or a page's text. A line names a step, a
+count, a time, an outcome, a refusal code, an error type or a vault entry.
+
+Write a level into the switch file and the next request follows it. Delete the file and the start level is back. Nothing restarts:
+
+```bash
+docker exec zoneedit-mcp sh -c 'echo DEBUG > "$ZONEEDIT_LOG_SWITCH"'     # more detail: each page step
+docker exec zoneedit-mcp sh -c 'rm "$ZONEEDIT_LOG_SWITCH"'               # back to the start level
+```
+
+A raised level ends by itself 60 minutes after the file was written, or at `DEBUG until=2030-01-01T12:00:00Z`. A bare level
+moves this server only. `DEBUG zoneedit_mcp.writes` moves one module. A line that names a library is refused: its detail can
+hold headers, urls and an error's text. In the container the file sits in `/tmp`, so a new container starts without it.
+
+No log grows for ever. The server opens no log file. The `logging:` block in `deploy/compose.yaml` holds the container's log:
+one file is at most 10 MB, 3 files are kept, and rotated files are compressed, at DEBUG too. That Docker driver has no age
+limit, so the size and the count are the bound.
 
 ## Layout
 
@@ -123,13 +149,15 @@ argument, logged, returned or echoed. The ZoneEdit code page was met and answere
 - `zoneedit_tools.py`: `records`, `domains`, `schema`, `selftest`, `twofa_status`, `twofa_latch_clear` and the three write wrappers as plain functions over a runner.
 - `zoneedit_writes.py`: write plan rules (pure), panel page actions, re-read verification and DNS read-back.
 - `zoneedit_skills.py`: the served skills in `skills/`, looked up by name in the folder listing; `skills/dns-changes/SKILL.md` is the skill.
+- `zoneedit_log_switch.py`: the log level switch, copied whole from its source and never changed here. `start_logging` in `zoneedit_gate.py` is the only logging setup.
 - `zoneedit_server.py`: MCPServer assembly, tool registration, HTTP and stdio startup.
 - `deploy/verify_endpoint.py`: tokenless liveness check of a mount (bare GET 405, `serverInfo`, tool count, gate refusal). `tests/test_verify_endpoint.py` pins its constants to the server.
 - `tests/test_conformity.py`: conformity check on the tool list a client receives (`list_tools()`). Parameters are documented in the schema, not the docstring.
 - `tests/real_browser.py`: the shared offline real-Chrome fixtures. `tests/test_schema_dom.py` runs the domain and schema reads against a synthetic editor page whose type forms re-render after a delay. Each page runs on its own clock, so the shipped waits for the live panel keep their real values and take no real time.
 - `tests/test_clickpaths.py`: the shipped add, update, delete and pagination steps against the synthetic test pages in a real headless Chrome with the network off. Small scripts in `tests/fixtures/*.html` stand in for the panel's own JavaScript. It also pins the three shipped waits and drives a panel that answers just inside each of them. One strict `xfail` records that the add button scan takes the last match.
 - `tests/test_dynamic_writes_dom.py`: schema-driven add and update through a real offline Chrome against `tests/fixtures/write_model.html`.
-- `tests/test_no_zone_in_code.py`: keeps the zone name and the DNS editor URL out of the eight serving modules.
+- `tests/test_logging.py`: the switch on a running server, a line for each thing the server does, and planted secrets and record values that must reach no line at DEBUG.
+- `tests/test_no_zone_in_code.py`: keeps the zone name and the DNS editor URL out of the serving modules.
 - `tests/test_session_hardening.py`, `tests/test_totp.py`, `tests/test_2fa_tools.py`: the run deadline and kill, the login and second factor, and the second-factor tools, all offline with fakes.
 
 ## Running
@@ -142,9 +170,9 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q   # python3 must be 3.11 or newer
 The tests use the synthetic pages in `tests/fixtures/` (invented data on example.com, written for the tests) and fake runners. They need no network and
 no vault. Three files start a real Chrome (channel `chrome`, headless, every request aborted except the
 synthetic pages): `tests/test_clickpaths.py`, `tests/test_schema_dom.py` and `tests/test_dynamic_writes_dom.py`.
-They skip themselves when Chrome cannot launch in three tries. The suite runs in parallel by default on at most 4 workers (`-n auto --maxprocesses 4 --dist worksteal` in `pyproject.toml`, needs `pytest-xdist` and `pytest-timeout`, both in the `test` extra). A test that hangs fails after 120 seconds. The full run takes about 12 seconds that way, and about 32 seconds with `-n 0` (539 passed, 1 xfailed both ways, measured 2026-12-24). For the fast offline run add
+They skip themselves when Chrome cannot launch in three tries. The suite runs in parallel by default on at most 4 workers (`-n auto --maxprocesses 4 --dist worksteal` in `pyproject.toml`, needs `pytest-xdist` and `pytest-timeout`, both in the `test` extra). A test that hangs fails after 120 seconds. The full run takes about 12 seconds that way, and about 32 seconds with `-n 0` (577 passed, 1 xfailed both ways, measured 2026-12-24). For the fast offline run add
 `--ignore=tests/test_clickpaths.py --ignore=tests/test_schema_dom.py --ignore=tests/test_dynamic_writes_dom.py`
-(464 tests, about 6 seconds, measured 2026-12-24).
+(502 tests, about 8 seconds, measured 2026-12-24).
 
 To serve over HTTP:
 
@@ -199,7 +227,7 @@ container publishes loopback only (`127.0.0.1:8768`).
 
 ## Runbook: redeploy after a change to a serving module
 
-**Scope.** Ship a change to the NAS container `zoneedit-mcp`. The serving modules are the eight `zoneedit_*.py` files the Dockerfile copies. A docs- or test-only change needs no redeploy. A serving-module or `Dockerfile` change needs a release (a `Dockerfile` change needs no version bump, so Verify 2 cannot show it took: rely on Verify 4). A `deploy/compose.yaml`, `zoneedit-mcp.env` or `site.vars` change needs no release but a recreate from the compose file. A release restarts the container within about a minute of `latest` moving: a restart cuts any tool call in flight, and a write cut after its final click ends `outcome: "unknown"`. Confirm no write is running before you move `latest` or recreate, and read the zone after the restart if one was.
+**Scope.** Ship a change to the NAS container `zoneedit-mcp`. The serving modules are the ten `zoneedit_*.py` files the Dockerfile copies. A docs- or test-only change needs no redeploy. A serving-module or `Dockerfile` change needs a release (a `Dockerfile` change needs no version bump, so Verify 2 cannot show it took: rely on Verify 4). A `deploy/compose.yaml`, `zoneedit-mcp.env` or `site.vars` change needs no release but a recreate from the compose file. A release restarts the container within about a minute of `latest` moving: a restart cuts any tool call in flight, and a write cut after its final click ends `outcome: "unknown"`. Confirm no write is running before you move `latest` or recreate, and read the zone after the restart if one was.
 
 **Preflight.**
 1. Tests pass on the commit you mean to ship, `__version__` was bumped when a serving module changed (the bump gate enforces it), and the tree is clean.

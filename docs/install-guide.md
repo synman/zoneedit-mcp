@@ -110,7 +110,8 @@ ZONEEDIT_BEARER_SHA256=<sha256 hex of the token> ZONEEDIT_SECRETS_CLI=<path to s
 It binds `127.0.0.1:8768`. With `ZONEEDIT_BEARER_SHA256` unset or not a 64-character hex digest the server refuses
 to start and exits with code 2. Only the hash is configured, never the token. Register it as an `http` server at
 `http://127.0.0.1:8768/mcp` with a header helper that sends the bearer. The other variables are in the README
-under [Environment](../README.md#environment).
+under [Environment](../README.md#environment). The log goes to standard error, and [Logs](../README.md#logs) says how to
+change its level while the server runs.
 
 ## 3c. Run on the NAS in Docker
 

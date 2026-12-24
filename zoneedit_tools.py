@@ -2,6 +2,7 @@
 fake in tests; it is called with a read function and returns that function's result."""
 from __future__ import annotations
 
+import logging
 from typing import Any, Callable
 
 from zoneedit_panel import parse_pages, parse_records, parse_total
@@ -26,6 +27,9 @@ from zoneedit_vault import VaultError, get_totp_seed
 from zoneedit_writes import domain_refusal, write_record
 
 
+log = logging.getLogger("zoneedit_mcp.tools")
+
+
 def safe_error(exc: BaseException) -> str:
     """The exception type name only. Never the message."""
     return getattr(exc, "error_type", None) or type(exc).__name__
@@ -44,6 +48,7 @@ def _warning(read: int, total: int | None, pages_read: int, pages_expected: int,
 
 
 def _domain_refusal(ex: Exception) -> dict:
+    log.info("tool answer refused reason=%s", type(ex).__name__)
     if isinstance(ex, UnknownRecordType):
         return {"ok": False, "refused": "unknown_record_type", "types": ex.types}
     return domain_refusal(ex)
@@ -60,12 +65,14 @@ def schema(domain: str = "", record_type: str = "", *,
            runner: Callable[[Callable[[Any], Any]], Any]) -> dict:
     """The record types, form fields, TTL labels and editor settings of one domain (default: the current)."""
     if domain and not valid_domain(domain):
+        log.warning("tool answer refused reason=bad_domain")
         return {"ok": False, "refused": "bad_domain"}
 
     def read(page: Any) -> Any:
         try:
             return read_schema(page, domain, record_type)
         except (DomainRequired, UnknownDomain, UnknownRecordType) as ex:
+            log.debug("schema read stopped reason=%s", type(ex).__name__)
             return ex
 
     result = runner(read)
@@ -81,12 +88,14 @@ def records(host: str = "", domain: str = "", *,
     An empty ``domain`` means the account's only domain; with several it is refused (domain_required).
     The result always carries ``domain``, the domain actually read."""
     if domain and not valid_domain(domain):
+        log.warning("tool answer refused reason=bad_domain")
         return {"ok": False, "refused": "bad_domain", "domain": None}
 
     def read(page: Any) -> Any:
         try:
             return read_pages_domain(page, domain)
         except (DomainRequired, UnknownDomain) as ex:
+            log.debug("record read stopped reason=%s", type(ex).__name__)
             return ex
 
     out = runner(read)
@@ -116,6 +125,8 @@ def _records_result(pages: list[str], host: str) -> dict:
         "filter": host,
         "matched": len(matches),
     }
+    log.log(logging.INFO if complete else logging.WARNING, "records read=%s total=%s pages=%s of=%s complete=%s matched=%s",
+            len(rows), panel_total, len(pages), pages_expected, complete, len(matches))
     if not complete or not rows:
         result["warning"] = _warning(len(rows), panel_total, len(pages), pages_expected, complete)
     return result
@@ -127,6 +138,7 @@ def _seed_status() -> str:
         get_totp_seed()
     except VaultError as ex:
         message = str(ex)
+        log.info("seed not usable reason=%s", message.split(":", 1)[0])
         if message.startswith(("vault_seed_invalid", "vault_field_missing")):
             return "invalid"
         return "absent"
@@ -138,6 +150,12 @@ def _seed_presence() -> str:
     return "present" if _seed_status() == "present" else "absent"
 
 
+def _selftest_failed(error_type: str) -> dict:
+    """The selftest's failure answer, with its log line. ``error_type`` is a fixed name or an exception type."""
+    log.warning("selftest outcome=failed error=%s", error_type)
+    return {"ok": False, "error_type": error_type}
+
+
 def selftest(domain: str = "", *, runner: Callable[[Callable[[Any], Any]], Any]) -> dict:
     """Log in, read the DNS page 1 of ``domain`` (empty: the first listed domain when there are several) and
     report its shape. Never returns a value or a message.
@@ -145,33 +163,36 @@ def selftest(domain: str = "", *, runner: Callable[[Callable[[Any], Any]], Any])
     ``second_factor`` says whether the last login answered the code page. The seed is read only when
     it did, so a password-only login never touches the seed."""
     if domain and not valid_domain(domain):
+        log.warning("tool answer refused reason=bad_domain")
         return {"ok": False, "refused": "bad_domain"}
 
     def read(page: Any) -> Any:
         try:
             return read_first_page_with_bulk(page, domain)
         except UnknownDomain as ex:
+            log.debug("selftest read stopped reason=%s", type(ex).__name__)
             return ex
 
     try:
         out = runner(read)
     except SecondFactorRequired:
-        return {"ok": False, "error_type": "second_factor_required"}
+        return _selftest_failed("second_factor_required")
     except SecondFactorRejected:
-        return {"ok": False, "error_type": "second_factor_rejected"}
+        return _selftest_failed("second_factor_rejected")
     except LoginFailed:
-        return {"ok": False, "error_type": "login_failed"}
+        return _selftest_failed("login_failed")
     except LoginLatched:
-        return {"ok": False, "error_type": "login_latched"}
+        return _selftest_failed("login_latched")
     except PasswordResetRequired:
-        return {"ok": False, "error_type": "password_reset_required"}
+        return _selftest_failed("password_reset_required")
     except Exception as ex:
-        return {"ok": False, "error_type": safe_error(ex)}
+        return _selftest_failed(safe_error(ex))
     if isinstance(out, UnknownDomain):
         return _domain_refusal(out)
     first, bulk, active = out
     panel_total = parse_total(first)
     second_factor = second_factor_state()["last_second_factor"] or "unknown"
+    log.info("selftest outcome=ok dns_page=%s second_factor=%s", panel_total is not None, second_factor)
     return {
         "login": "ok",
         "domain": active,
@@ -192,6 +213,7 @@ def twofa_status() -> dict:
 
 def twofa_latch_clear(confirmed: bool) -> dict:
     """Clear the login latch. Previews the seconds left unless ``confirmed`` is True."""
+    log.info("latch clear asked confirmed=%s", confirmed is True)
     if confirmed is not True:
         return {"ok": True, "confirmed": False,
                 "latch_seconds_left": second_factor_state()["latch_seconds_left"],

@@ -204,7 +204,7 @@ def test_sdk_log_never_quotes_a_tool_error(monkeypatch, caplog):
     original = sdk.level
     sdk.setLevel(logging.INFO)
     try:
-        zoneedit_gate.configure_call_log()
+        zoneedit_gate.start_logging()
         caplog.set_level(logging.DEBUG)
         with _serving(srv.build_http_app(probe)) as url:
             result = _run_client(url, "auto", TOKEN, lambda client: client.call_tool("probe_fail", {}))

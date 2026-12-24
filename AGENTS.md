@@ -81,6 +81,11 @@ argument, refusal code, dependency, environment variable or vault entry.
 - **A row shown queued or revoked is not published.** `pending` rows never verify an add, update or delete.
 - **A failure after the final Save or Delete click returns `outcome: unknown`.** The caller must read the zone before retrying; it is never a refusal.
 - **The DNS page has two pagination navs with identical links.** Always click the first visible page link.
+- **No log line holds a login, a code, a token, a url, a domain, a host, a record's content, a row's hash or a page's text.**
+  Log steps, counts, times, outcomes, refusal codes and error types. A record type is logged only as the panel's own list
+  spells it. Loggers sit under `zoneedit_mcp`, `start_logging` in `zoneedit_gate.py` is the only logging setup, and
+  `zoneedit_log_switch.py` is a copy that is replaced whole, never edited. A new outside call gets its line and its test
+  (`tests/test_logging.py`). `zoneedit_totp.py` has no logger: it handles only the seed and the code, and its callers log the outcome.
 - **Deploy files hold no secret and publish loopback only.** `deploy/` and `Dockerfile` carry no secret
   value or token hash; compose publishes `127.0.0.1:8768` only. The vault sync copies only the three
   entries (two panel credentials and the TOTP seed). Deploy steps are in `README.md` (Deploy section).
