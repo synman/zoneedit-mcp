@@ -36,7 +36,7 @@ NINE = {
 }
 SKILL_TOOL = "zoneedit_get_skill"
 # Digest of the tool list a client receives, built by the recipe in test_tool_list_hash_is_pinned.
-PINNED_TOOL_LIST_HASH = "daf46d6175f3"
+PINNED_TOOL_LIST_HASH = "5629bc5f2320"
 JSON_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 INIT_2025 = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
              "params": {"protocolVersion": "2025-03-26", "capabilities": {},

@@ -29,10 +29,20 @@ from zoneedit_writes import domain_refusal, write_record
 
 log = logging.getLogger("zoneedit_mcp.tools")
 
+BEFORE_LOGIN = ("No login was sent. The server's machine was too busy, or the panel's login page did not open. "
+                "Try again later: a machine that is busy with a backup stays so until it ends.")
+
 
 def safe_error(exc: BaseException) -> str:
     """The exception type name only. Never the message."""
     return getattr(exc, "error_type", None) or type(exc).__name__
+
+
+def failure_text(exc: BaseException) -> str:
+    """``safe_error``, and for a run that stopped before its login, that none was sent and when to try again."""
+    if getattr(exc, "before_login", False) is not True:
+        return safe_error(exc)
+    return f"{safe_error(exc)}. {BEFORE_LOGIN}"
 
 
 def _warning(read: int, total: int | None, pages_read: int, pages_expected: int,
@@ -186,7 +196,10 @@ def selftest(domain: str = "", *, runner: Callable[[Callable[[Any], Any]], Any])
     except PasswordResetRequired:
         return _selftest_failed("password_reset_required")
     except Exception as ex:
-        return _selftest_failed(safe_error(ex))
+        failed = _selftest_failed(safe_error(ex))
+        if getattr(ex, "before_login", False) is True:
+            failed["login_sent"] = False
+        return failed
     if isinstance(out, UnknownDomain):
         return _domain_refusal(out)
     first, bulk, active = out

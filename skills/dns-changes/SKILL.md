@@ -50,6 +50,7 @@ A repeated failed login can lock the panel account, so never loop a failed login
 
 - `RunBusy`: another run held the one browser for 170 s. Wait, then try once.
 - `RunDeadlineExceeded`: a run took more than 150 s and its browser was killed. It is never a credential failure. On a read or a preview, wait, then try once. A confirmed write returns it as `outcome` `unknown`, so the change may have landed. Read the zone with `zoneedit_records` first and never resend blind.
+- An error that ends in `No login was sent`, or `login_sent` false from `zoneedit_selftest`: the browser or the login page did not open in time, mostly because the server's machine was busy with a backup. No login was spent. Try again later, not at once.
 
 ## Refusal codes, grouped by what to do next
 

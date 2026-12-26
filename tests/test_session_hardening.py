@@ -7,6 +7,7 @@ regression that stops run() from returning fails a test in seconds instead of ha
 Kill-path tests spawn real child processes and kill only those."""
 from __future__ import annotations
 
+import contextlib
 import os
 import random
 import signal
@@ -356,6 +357,69 @@ def test_run_passes_the_chrome_user_agent_and_sets_timeouts(monkeypatch):
     assert seen["kwargs"]["viewport"] == s.VIEWPORT
     assert seen["context"].timeouts == [30000, 30000]
     assert seen["closed"] is True
+
+
+# --- A run that stops before its login says so ---------------------------------------------------
+
+class _LoginPage:
+    """A login page whose step ``fails_at`` times out: open (the goto), fill or click."""
+
+    url = "about:blank"
+
+    def __init__(self, fails_at):
+        self.fails_at = fails_at
+
+    def _step(self, name):
+        if self.fails_at == name:
+            raise TimeoutError("hidden text")
+
+    def goto(self, url, **kwargs):
+        self._step("open")
+
+    def wait_for_timeout(self, ms):
+        pass
+
+    def locator(self, selector):
+        return SimpleNamespace(first=SimpleNamespace(fill=lambda value, timeout: self._step("fill"),
+                                                     click=lambda timeout: self._step("click")))
+
+
+def _browser_on(monkeypatch, page):
+    context = SimpleNamespace(new_page=lambda: page)
+    browser = SimpleNamespace(new_context=lambda **kwargs: context, close=lambda: None)
+    manager = contextlib.nullcontext(SimpleNamespace(chromium=SimpleNamespace(launch=lambda **kwargs: browser)))
+    sync_api = types.ModuleType("patchright.sync_api")
+    sync_api.sync_playwright = lambda: manager
+    monkeypatch.setitem(sys.modules, "patchright", types.ModuleType("patchright"))
+    monkeypatch.setitem(sys.modules, "patchright.sync_api", sync_api)
+    monkeypatch.setattr(s, "get_credentials", lambda: ("u", "p"))
+    monkeypatch.setattr(s, "_BLOCKED_UNTIL", 0.0)
+
+
+@pytest.mark.parametrize("fails_at, before", [("open", True), ("fill", True), ("click", False)])
+@pytest.mark.parametrize("last_run", [True, False])
+def test_a_failed_run_says_whether_its_login_went_out(monkeypatch, fails_at, before, last_run):
+    monkeypatch.setattr(s, "_LOGIN_SENT", last_run)      # what the run before this one left behind
+    _browser_on(monkeypatch, _LoginPage(fails_at))
+    with pytest.raises(s.SessionError) as info:
+        _run(lambda page: "never", bound=10)
+    assert (info.value.error_type, info.value.before_login) == ("TimeoutError", before)
+
+
+@pytest.mark.parametrize("sent", [True, False])
+def test_a_run_cut_at_its_deadline_says_whether_its_login_went_out(seam, monkeypatch, sent):
+    monkeypatch.setattr(s, "_LOGIN_SENT", not sent)
+    hang = seam.body
+
+    def body(read):
+        if sent:
+            s._LOGIN_SENT = True
+        return hang(read)
+
+    monkeypatch.setattr(s, "_run_body", body)
+    with pytest.raises(s.RunDeadlineExceeded) as info:
+        _run(Plan("cut", "hang"))
+    assert info.value.before_login is not sent
 
 
 # --- Fuzz: invariants I1 to I6 -----------------------------------------------------------------

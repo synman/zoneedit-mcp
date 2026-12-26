@@ -55,6 +55,7 @@ _clock = time.monotonic
 _BLOCKED_UNTIL = 0.0
 _LAST_SUBMITTED_COUNTER: int | None = None   # the TOTP step of the last code this process submitted
 _LAST_SECOND_FACTOR: str | None = None       # "answered" or "not_asked" for the last run; None before any
+_LOGIN_SENT = False                          # the run under way (or the last one) has clicked the login button
 _LEAKED_WORKERS = 0                          # workers still alive after the kill and grace
 _KILL_FAILURES = 0                           # kill attempts that raised; the deadline outcome still stands
 
@@ -90,19 +91,21 @@ class PasswordResetRequired(Exception):
 
 
 class SessionError(Exception):
-    """A browser or page failure. Carries the exception type name and the URL, never a message."""
+    """A browser or page failure. Carries the exception type name and the URL, never a message.
+    ``before_login`` is true when the run stopped before it sent any login, so a new try spends none."""
 
-    def __init__(self, error_type: str, url: str):
+    def __init__(self, error_type: str, url: str, before_login: bool = False):
         self.error_type = error_type
         self.url = url
+        self.before_login = before_login
         super().__init__(f"{error_type} at {url}" if url else error_type)
 
 
 class RunDeadlineExceeded(SessionError):
     """The run's worker did not finish within RUN_DEADLINE_S; it was killed. Never a credential failure."""
 
-    def __init__(self):
-        super().__init__("RunDeadlineExceeded", "")
+    def __init__(self, before_login: bool = False):
+        super().__init__("RunDeadlineExceeded", "", before_login)
 
 
 class RunBusy(SessionError):
@@ -419,12 +422,14 @@ def read_schema(page: Any, domain: str = "", record_type: str = "") -> dict:
 
 def login(page: Any, user: str, password: str) -> None:
     """Fill the visible login fields once and submit. No retry."""
+    global _LOGIN_SENT
     log.debug("login page opening")
     page.goto(LOGIN_URL, wait_until="domcontentloaded")
     page.wait_for_timeout(2000)
     page.locator("input[type=email]:visible, input[type=text]:visible").first.fill(
         user, timeout=15000)
     page.locator("input[type=password]:visible").first.fill(password, timeout=15000)
+    _LOGIN_SENT = True                          # before the click: a click that times out may still have landed
     page.locator("button[type=submit]:visible, input[type=submit]:visible").first.click(
         timeout=15000)
     log.info("login submitted")
@@ -665,8 +670,8 @@ def _run_body(read: Callable[[Any], Any]) -> Any:
     except Exception as ex:
         error_type = type(ex).__name__
         url = _final_url(page)
-    log.warning("browser step failed error=%s page=%s", error_type, _page_name(url))
-    raise SessionError(error_type, url)
+    log.warning("browser step failed error=%s page=%s login_sent=%s", error_type, _page_name(url), _LOGIN_SENT)
+    raise SessionError(error_type, url, before_login=not _LOGIN_SENT)
 
 
 def _worker(read: Callable[[Any], Any], box: dict) -> None:
@@ -766,7 +771,7 @@ def run(read: Callable[[Any], Any]) -> Any:
     descendant processes), given KILL_GRACE_S, and the run raises RunDeadlineExceeded; a result that
     arrives after the deadline is discarded with its box.
     """
-    global _LEAKED_WORKERS, _KILL_FAILURES
+    global _LEAKED_WORKERS, _KILL_FAILURES, _LOGIN_SENT
     asked = time.monotonic()
     if not _LOCK.acquire(timeout=LOCK_WAIT_S):
         log.warning("run refused reason=busy waited_s=%s", LOCK_WAIT_S)
@@ -775,12 +780,13 @@ def run(read: Callable[[Any], Any]) -> Any:
     log.debug("run started waited_ms=%d", (started - asked) * 1000)
     try:
         box: dict = {}
+        _LOGIN_SENT = False
         worker = threading.Thread(target=_worker, args=(read, box), daemon=True,
                                   name="zoneedit-run")
         worker.start()
         worker.join(RUN_DEADLINE_S)
         if worker.is_alive():
-            log.error("run passed its deadline seconds=%s", RUN_DEADLINE_S)
+            log.error("run passed its deadline seconds=%s login_sent=%s", RUN_DEADLINE_S, _LOGIN_SENT)
             try:
                 _kill_descendants()
             except Exception as ex:
@@ -790,7 +796,7 @@ def run(read: Callable[[Any], Any]) -> Any:
             if worker.is_alive():
                 _LEAKED_WORKERS += 1
                 log.error("a worker is still alive after the kill leaked=%s", _LEAKED_WORKERS)
-            raise RunDeadlineExceeded()
+            raise RunDeadlineExceeded(before_login=not _LOGIN_SENT)
         kind, value = box["r"]
         took = (time.monotonic() - started) * 1000
         if kind == "err":

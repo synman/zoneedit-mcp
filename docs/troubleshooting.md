@@ -36,7 +36,8 @@ commands. A run that stops names its step, its page and the error type, never a 
 
 | Symptom | Cause | Action |
 |---------|-------|--------|
-| `RunDeadlineExceeded` | A run took over 150 s and its browser was killed. It is never a credential failure. | Wait a minute and try once. |
+| `RunDeadlineExceeded` | A run took over 150 s and its browser was killed. It is never a credential failure. | With `No login was sent`, see the next row. Else wait a minute and try once. |
+| An error that ends in `No login was sent`, or `login_sent: false` from the selftest | The browser or the login page did not open in time. The server's machine was too busy, often from a nightly backup, or the panel did not answer. | No login was spent. Read the log line `browser started`: when it comes late or never, the machine was busy, for example with a nightly backup. Try again when the load is down. |
 | `RunBusy` | Another run held the one browser for 170 s. | Wait and try once. |
 | `zoneedit_schema` is slow | Reading all 31 types takes about 65 s. | Pass `record_type` to read one type in a few seconds. |
 

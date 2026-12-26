@@ -44,7 +44,7 @@ log = logging.getLogger("zoneedit_mcp.server")
 # This app's version-of-record, semver, bumped by hand with every change to a serving module
 # (hooks/version_bump_gate.py enforces the bump). build_server passes it as MCPServer(version=...),
 # which is what initialize reports. Never derive it from a library or package metadata.
-__version__ = "1.12.1"
+__version__ = "1.12.2"
 
 DEFAULT_BIND_HOST = "127.0.0.1"
 DEFAULT_PORT = 8768
@@ -114,7 +114,7 @@ async def zoneedit_records(
         return await asyncio.to_thread(zoneedit_tools.records, host, domain,
                                        runner=zoneedit_session.run)
     except Exception as ex:
-        raise ToolError(f"zoneedit_records failed: {zoneedit_tools.safe_error(ex)}") from None
+        raise ToolError(f"zoneedit_records failed: {zoneedit_tools.failure_text(ex)}") from None
 
 
 async def zoneedit_domains() -> dict:
@@ -133,7 +133,7 @@ async def zoneedit_domains() -> dict:
     try:
         return await asyncio.to_thread(zoneedit_tools.domains, runner=zoneedit_session.run)
     except Exception as ex:
-        raise ToolError(f"zoneedit_domains failed: {zoneedit_tools.safe_error(ex)}") from None
+        raise ToolError(f"zoneedit_domains failed: {zoneedit_tools.failure_text(ex)}") from None
 
 
 async def zoneedit_schema(
@@ -166,7 +166,7 @@ async def zoneedit_schema(
         return await asyncio.to_thread(zoneedit_tools.schema, domain, record_type,
                                        runner=zoneedit_session.run)
     except Exception as ex:
-        raise ToolError(f"zoneedit_schema failed: {zoneedit_tools.safe_error(ex)}") from None
+        raise ToolError(f"zoneedit_schema failed: {zoneedit_tools.failure_text(ex)}") from None
 
 
 async def zoneedit_selftest(
@@ -188,7 +188,8 @@ async def zoneedit_selftest(
     page, else ``not_read``. A bad ``domain`` returns ``{ok: false, refused: bad_domain}``. A failed
     login, a rejected second factor (``second_factor_rejected``), a latch after a recent failure
     (``login_latched``), a missing seed (``second_factor_required``) or any other failure returns
-    ``{ok: false, error_type}`` and does not raise; ``error_type`` is a name, never a message.
+    ``{ok: false, error_type}`` and does not raise; ``error_type`` is a name, never a message, and
+    ``login_sent: false`` beside it means that no login went out.
     ``zoneedit_records`` and the write tools raise a tool error instead.
     """
     return await asyncio.to_thread(zoneedit_tools.selftest, domain, runner=zoneedit_session.run)
@@ -212,7 +213,7 @@ async def zoneedit_2fa_status() -> dict:
     try:
         return await asyncio.to_thread(zoneedit_tools.twofa_status)
     except Exception as ex:
-        raise ToolError(f"zoneedit_2fa_status failed: {zoneedit_tools.safe_error(ex)}") from None
+        raise ToolError(f"zoneedit_2fa_status failed: {zoneedit_tools.failure_text(ex)}") from None
 
 
 async def zoneedit_2fa_latch_clear(
@@ -238,7 +239,7 @@ async def zoneedit_2fa_latch_clear(
     try:
         return await asyncio.to_thread(zoneedit_tools.twofa_latch_clear, confirmed)
     except Exception as ex:
-        raise ToolError(f"zoneedit_2fa_latch_clear failed: {zoneedit_tools.safe_error(ex)}") from None
+        raise ToolError(f"zoneedit_2fa_latch_clear failed: {zoneedit_tools.failure_text(ex)}") from None
 
 
 FIELDS_DESCRIPTION = (
@@ -305,7 +306,7 @@ async def zoneedit_record_add(
                                        confirmed, domain=domain, fields=fields,
                                        runner=zoneedit_session.run)
     except Exception as ex:
-        raise ToolError(f"zoneedit_record_add failed: {zoneedit_tools.safe_error(ex)}") from None
+        raise ToolError(f"zoneedit_record_add failed: {zoneedit_tools.failure_text(ex)}") from None
 
 
 async def zoneedit_record_update(
@@ -371,7 +372,7 @@ async def zoneedit_record_update(
                                        domain=domain, expect_hash=expect_hash, fields=fields,
                                        runner=zoneedit_session.run)
     except Exception as ex:
-        raise ToolError(f"zoneedit_record_update failed: {zoneedit_tools.safe_error(ex)}") from None
+        raise ToolError(f"zoneedit_record_update failed: {zoneedit_tools.failure_text(ex)}") from None
 
 
 async def zoneedit_record_delete(
@@ -426,7 +427,7 @@ async def zoneedit_record_delete(
                                        confirmed, domain=domain, expect_hash=expect_hash,
                                        runner=zoneedit_session.run)
     except Exception as ex:
-        raise ToolError(f"zoneedit_record_delete failed: {zoneedit_tools.safe_error(ex)}") from None
+        raise ToolError(f"zoneedit_record_delete failed: {zoneedit_tools.failure_text(ex)}") from None
 
 
 async def zoneedit_get_skill(

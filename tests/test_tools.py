@@ -141,6 +141,29 @@ def test_safe_error_returns_type_name_only():
     assert t.safe_error(s.SessionError("TimeoutError", "https://cp.zoneedit.com/x")) == "TimeoutError"
 
 
+def test_a_run_that_stopped_before_its_login_says_that_none_was_sent():
+    early = s.SessionError("TimeoutError", "https://cp.zoneedit.com/x", before_login=True)
+    assert t.failure_text(early) == "TimeoutError. " + t.BEFORE_LOGIN
+    assert "No login was sent." in t.failure_text(s.RunDeadlineExceeded(before_login=True))
+    assert t.selftest(runner=_raise(early)) == {"ok": False, "error_type": "TimeoutError", "login_sent": False}
+    for other in (s.SessionError("TimeoutError", ""), s.RunDeadlineExceeded(), s.RunBusy(), ValueError("secret")):
+        assert t.failure_text(other) == t.safe_error(other)
+        assert t.selftest(runner=_raise(other)) == {"ok": False, "error_type": t.safe_error(other)}
+
+
+@pytest.mark.parametrize("tool, args", [
+    ("zoneedit_records", {}), ("zoneedit_domains", {}), ("zoneedit_schema", {}),
+    ("zoneedit_record_add", {"type": "TXT", "host": "h", "content": "v"}),
+    ("zoneedit_record_update", {"type": "TXT", "host": "h", "content": "v", "expect_content": "o"}),
+    ("zoneedit_record_delete", {"type": "TXT", "host": "h", "expect_content": "o"})])
+def test_each_browser_tool_tells_its_caller_that_no_login_was_sent(monkeypatch, tool, args):
+    monkeypatch.setenv("ZONEEDIT_TRANSPORT", "stdio")
+    monkeypatch.setattr(s, "run", _raise(s.RunDeadlineExceeded(before_login=True)))
+    server = srv.register_tools(srv.build_server())
+    with pytest.raises(Exception, match=f"{tool} failed: RunDeadlineExceeded. No login was sent"):
+        asyncio.run(server.call_tool(tool, args))
+
+
 def test_live_server_lists_read_and_write_tools():
     server = srv.register_tools(srv.build_server())
     tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
