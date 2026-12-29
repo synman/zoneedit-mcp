@@ -21,7 +21,7 @@ Each call that reads the panel logs in once, previews included. Do not loop call
 
 ## Naming a row
 
-Update and delete act only on a row read in the same call. Name the row by `expect_content`, its exact current content with no normalising, or by `expect_hash` from `zoneedit_records`, or by both.
+Update and delete act only on a row read in the same call. Name the row by `expect_content`, its exact current content with no normalising, or by `expect_hash` from `zoneedit_records`, or by both. An `MX` row's content starts with its priority, such as `10 mail.example.net.`.
 
 - `content_mismatch`: the row differs from what you named. Read the rows again.
 - `ambiguous`: two rows match. Name one by `expect_hash`.

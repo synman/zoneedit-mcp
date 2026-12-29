@@ -206,6 +206,10 @@ def _after_content(type_: str, values: dict, current: str) -> str:
         base = dict(zip(CAA_PARTS, current.split())) if len(current.split()) == 3 else {}
         base.update({k: values[k] for k in CAA_PARTS if k in values})
         return " ".join(base[k] for k in CAA_PARTS) if len(base) == 3 else current
+    if type_ == "MX":
+        # The panel and dig both show an MX row as "<priority> <mail server>".
+        old_prio, _, old_server = current.partition(" ")
+        return f"{values.get('prio', old_prio)} {values.get('content', old_server)}"
     return values.get("content", current)
 
 
@@ -254,18 +258,22 @@ def _plan_write(action: str, rows: list[dict], type_: str, host: str, content: s
         if refusal:
             return {"refused": refusal}
         current = target["content"]
-        if content and _dotted(type_, content) == current:
+        shown = current.partition(" ")[2] if type_ == "MX" else current
+        if content and _dotted(type_, content) == shown:
             for key in content_keys:
                 values.pop(key, None)
         if not values and not ttl_text:
             return {"refused": "no_change"}
+    after_content = _after_content(type_, values, current)
     plan_content = _dotted(type_, content) if content else _dotted(type_, values.get("content", ""))
+    if type_ == "MX" and ("content" in values or "prio" in values):
+        plan_content = after_content
     return {"action": action, "type": type_, "host": host, "content": plan_content,
             "expect": current, "expect_hash": expect_hash, "ttl": ttl_text, "prio": values.get("prio", ""),
             "values": values, "schema_fields": fields_schema, "host_exact": _host_exact(fields_schema),
             "target": target, "before": before, "before_hashes": _hashes(rows),
             "before_count": len(rows),
-            "after": _row(type_, host, _after_content(type_, values, current), ttl_text or (
+            "after": _row(type_, host, after_content, ttl_text or (
                 target or {}).get("ttl", ""), values.get("prio", (target or {}).get("prio", "")))}
 
 
@@ -774,6 +782,8 @@ def write_record(runner: Callable[[Callable[[Any], Any]], Any], action: str, *, 
     if result.get("panel_verified") is True:
         active = result["domain"]
         needle = expect if action == "delete" else content
+        if action != "delete" and type_.strip().upper() == "MX":
+            needle = result["after"]["content"]
         nameservers = state.get("nameservers") or _dig_nameservers(active)
         readback, matches = dns_readback(action, type_, host.lower(), needle, active, nameservers)
         result["dns_readback"] = readback

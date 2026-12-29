@@ -452,6 +452,41 @@ def test_verify_add_needs_exactly_one_row_with_the_requested_ttl():
         "ttl not shown as requested"]
 
 
+MX_ROWS = BASE + [_row("MX", "@", "10 mx1.example.net.", "ab" * 16)]
+
+
+def test_verify_add_mx_compares_the_priority_and_server_the_panel_shows():
+    add = plan("add", w._rows(pages_of(MX_ROWS)), type_="MX", host="@", content="mail.example.com", prio="0")
+    assert w.verify(add, pages_of(MX_ROWS + [_row("MX", "@", "0 mail.example.com.", "m2")])) == []
+    for shown in ("5 mail.example.com.", "0 other.example.com.", "mail.example.com."):
+        assert w.verify(add, pages_of(MX_ROWS + [_row("MX", "@", shown, "m2")])) == [
+            "new row content differs from the request"]
+
+
+@pytest.mark.parametrize("change, shown", [
+    (dict(content="mx2.example.net"), "10 mx2.example.net."),
+    (dict(prio="20"), "20 mx1.example.net."),
+    (dict(content="mx1.example.net", prio="20"), "20 mx1.example.net."),
+    (dict(content="mx2.example.net", prio="20"), "20 mx2.example.net."),
+])
+def test_verify_update_mx_shows_the_new_priority_or_server(change, shown):
+    upd = plan("update", w._rows(pages_of(MX_ROWS)), type_="MX", host="@", expect="10 mx1.example.net.", **change)
+    assert upd["after"]["content"] == shown
+    assert w.verify(upd, pages_of(BASE + [_row("MX", "@", shown, "m2")])) == []
+    assert w.verify(upd, pages_of(MX_ROWS)) == [
+        "old row still present after update", "updated row does not show the requested content"]
+
+
+def test_update_mx_to_the_same_server_is_no_change():
+    assert plan("update", w._rows(pages_of(MX_ROWS)), type_="MX", host="@", expect="10 mx1.example.net.",
+                content="mx1.example.net") == {"refused": "no_change"}
+
+
+def test_update_mx_ttl_alone_leaves_the_content_unchecked():
+    upd = plan("update", w._rows(pages_of(MX_ROWS)), type_="MX", host="@", expect="10 mx1.example.net.", ttl="1 hour")
+    assert upd["content"] == "" and upd["after"]["content"] == "10 mx1.example.net."
+
+
 def test_verify_delete_and_incomplete_reread():
     delete = plan("delete", BASE_ROWS, type_="CNAME", host="meet", expect="target.example.net.")
     assert w.verify(delete, pages_of(BASE_NO_MEET)) == []
@@ -557,6 +592,21 @@ def test_verified_add_carries_dns_readback(monkeypatch):
     assert result["dns_readback"]["ns19.zoneedit.com"]["lines"] == ["1.2.3.4"]
     assert calls[0] == ["dig", "+short", "+time=3", "+tries=1", "@ns19.zoneedit.com",
                         "www.example.com", "A"]
+
+
+def test_verified_mx_add_and_update_match_dns_with_the_priority_in_front(monkeypatch):
+    shown = _row("MX", "@", "0 mail.example.com.", "m2")
+    reads(monkeypatch, pages_of(MX_ROWS), pages_of(MX_ROWS + [shown]))
+    fake_dig(monkeypatch, stdout="10 mx1.example.net.\n0 mail.example.com.\n")
+    added = t.record_add("mx", "@", "mail.example.com", prio="0", confirmed=True, runner=runner_for(add_page()))
+    assert added["ok"] is True and "differences" not in added
+    assert set(added["dns_matches"].values()) == {True}
+    reads(monkeypatch, pages_of(MX_ROWS), pages_of(BASE + [_row("MX", "@", "20 mx1.example.net.", "m2")]))
+    fake_dig(monkeypatch, stdout="10 mx1.example.net.\n")
+    changed = t.record_update("MX", "@", "10 mx1.example.net.", new_prio="20", confirmed=True,
+                              runner=runner_for(FakePage()))
+    assert changed["ok"] is True, changed
+    assert set(changed["dns_matches"].values()) == {False}
 
 
 def test_verified_update_and_delete(monkeypatch):
@@ -781,7 +831,8 @@ def test_cname_and_mx_targets_get_the_trailing_dot_in_the_plan():
     add = plan("add", type_="CNAME", host="newname", content="host.example.com")
     assert add["content"] == "host.example.com." and add["after"]["content"] == "host.example.com."
     mx = plan("add", type_="MX", host="mx", content="mail.example.com", prio="10")
-    assert mx["content"] == "mail.example.com."
+    assert mx["content"] == "10 mail.example.com." and mx["values"]["content"] == "mail.example.com."
+    assert mx["after"]["content"] == "10 mail.example.com."
     upd = plan("update", type_="CNAME", host="home", expect="target.example.net.",
                content="new.example")
     assert upd["content"] == "new.example." and upd["after"]["content"] == "new.example."
