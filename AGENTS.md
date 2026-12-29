@@ -66,9 +66,11 @@ argument, refusal code, dependency, environment variable or vault entry.
   (`replace_prompt_shown`). No code path clicks Confirm or the zone-level save.
 - **The panel re-read decides `ok`.** After a confirmed write every page is re-read. DNS read-back
   uses the system `dig` (`/usr/bin/dig` on macOS), is informative only, and never changes `ok`.
-- **Live write proof is MX on 1.12.2, TXT on 1.9.2 and TXT and CNAME on 1.1.1.** On 2026-12-29 an apex MX row was
+- **Live write proof is TXT on 1.12.3 and 1.9.2, MX on 1.12.2, and TXT and CNAME on 1.1.1.** On 2026-12-29 an apex MX row was
   added and two were deleted, and both name servers showed it. The panel and `dig` show an MX row as `<priority> <server>`,
-  so the plan, the re-read and `dns_matches` compare that form since 1.12.3. On 2026-11-03 a TXT test record was added,
+  so the plan, the re-read and `dns_matches` compare that form since 1.12.3. The same day an apex TXT row was
+  updated beside two others and a TXT row was added at `_dmarc`. The panel lists that row under its own type `DMARC`, so since
+  1.12.4 the add takes either type, an update judges only the row it wrote, and `dig` is asked for `TXT`. On 2026-11-03 a TXT test record was added,
   updated, added a second time beside the first (the panel kept both rows) and deleted twice. Each step was
   verified by the panel re-read and both name servers, and the other rows kept their `hash`. Add and delete for
   TXT and CNAME were proven live on 2026-11-01 on version 1.1.1. No confirmed write exists for the apex A, NS,

@@ -50,6 +50,8 @@ CHECKBOX_VALUES = ("true", "false", "1", "0", "yes", "no")
 CAA_PARTS = ("flag", "tag", "provider")
 BLANK_NAMES = ("host", "type", "ttl")   # never settable through ``fields``
 DOTTED_TYPES = ("CNAME", "MX")
+# Row types only the panel knows, and the DNS type a name server answers them as.
+DNS_TYPES = {"DMARC": "TXT", "DKIM": "TXT", "DYN": "A"}
 
 
 class WriteStepError(Exception):
@@ -107,6 +109,13 @@ def _dotted(type_: str, value: str) -> str:
 
 def _row(type_: str, host: str, content: str, ttl: str, prio: str) -> dict:
     return {"type": type_, "host": host, "content": content, "ttl": ttl, "prio": prio}
+
+
+def _shown_types(type_: str, host: str) -> tuple[str, ...]:
+    """The types the panel may list a row under. It lists a TXT row at _dmarc under its own type DMARC."""
+    if type_ == "TXT" and host.split(".")[0] == "_dmarc":
+        return ("TXT", "DMARC")
+    return (type_,)
 
 
 def _hashes(rows: list[dict]) -> set[str]:
@@ -248,7 +257,7 @@ def _plan_write(action: str, rows: list[dict], type_: str, host: str, content: s
         if ttl_text is None:
             return {"refused": "bad_ttl"}
     if action == "add":
-        same = [r for r in rows if r["host"] == host and r["type"] == type_]
+        same = [r for r in rows if r["host"] == host and r["type"] in _shown_types(type_, host)]
         others = [r for r in rows if r["host"] == host]
         if (type_ == "CNAME" and others) or any(r["type"] == "CNAME" for r in others):
             return {"refused": "cname_conflict"}
@@ -361,7 +370,7 @@ def _verify_add(plan: dict, rows: list[dict], before: set, now: set) -> list[str
     diffs = []
     if before - now:
         diffs.append(f"another row vanished: {len(before - now)}")
-    if row["type"] != plan["type"]:
+    if row["type"] not in _shown_types(plan["type"], plan["host"]):
         diffs.append("new row has another type")
     if plan["host_exact"] and row["host"] != plan["host"]:
         diffs.append("new row has another host")
@@ -382,16 +391,18 @@ def _verify_update(plan: dict, rows: list[dict], before: set, now: set) -> list[
     if len(now - before) > 1:
         diffs.append(f"expected at most one new row, found {len(now - before)}")
     same = [r for r in rows if r["type"] == plan["type"] and r["host"] == plan["host"]]
-    if len(same) != 1:
-        diffs.append(f"expected exactly 1 row of this type and host, found {len(same)}")
-    if any(r["pending"] for r in same):
+    if len(same) != len(plan["before"]):
+        diffs.append(f"rows of this type and host: expected {len(plan['before'])}, found {len(same)}")
+    # The row the update wrote, never a neighbour of the same type and host.
+    written = [r for r in same if r.get("hash") == target or r.get("hash") not in before]
+    if any(r["pending"] for r in written):
         diffs.append("matching row is pending (queued or revoked, not published)")
     if plan["content"] and plan["content"] != plan["expect"] and any(
-            r["content"] == plan["expect"] for r in same):
+            r["content"] == plan["expect"] for r in written):
         diffs.append("old row still present after update")
-    if plan["content"] and not any(r["content"] == plan["content"] for r in same):
+    if plan["content"] and not any(r["content"] == plan["content"] for r in written):
         diffs.append("updated row does not show the requested content")
-    if plan["ttl"] and same and plan["ttl"] not in same[0]["ttl"]:
+    if plan["ttl"] and any(plan["ttl"] not in r["ttl"] for r in written):
         diffs.append("ttl not shown as requested")
     return diffs
 
@@ -455,7 +466,7 @@ def dns_readback(action: str, type_: str, host: str, needle: str, domain: str,
     matches: dict = {}
     for number, ns in enumerate(nameservers, 1):
         started = time.monotonic()
-        args = ["dig", *DIG_NAME_SERVER_ARGS, f"@{ns}", fqdn, type_]
+        args = ["dig", *DIG_NAME_SERVER_ARGS, f"@{ns}", fqdn, DNS_TYPES.get(type_.strip().upper(), type_)]
         try:
             done = subprocess.run(args, capture_output=True, text=True,
                                   timeout=DIG_TIMEOUT_S, check=False)

@@ -487,6 +487,69 @@ def test_update_mx_ttl_alone_leaves_the_content_unchecked():
     assert upd["content"] == "" and upd["after"]["content"] == "10 mx1.example.net."
 
 
+TXT_SIDE = [_row("TXT", "@", "MS=ms1", "a1" * 16), _row("TXT", "@", "site=1", "a2" * 16)]
+TXT_ROWS = BASE + TXT_SIDE + [_row("TXT", "@", "v=spf1 -all", "a3" * 16)]
+
+
+def spf_update(**change):
+    return plan("update", w._rows(pages_of(TXT_ROWS)), type_="TXT", host="@", expect="v=spf1 -all", **change)
+
+
+def test_verify_update_beside_rows_of_the_same_type_and_host():
+    upd = spf_update(content="v=spf1 mx -all")
+    assert w.verify(upd, pages_of(BASE + TXT_SIDE + [_row("TXT", "@", "v=spf1 mx -all", "a4" * 16)])) == []
+    assert w.verify(upd, pages_of(TXT_ROWS)) == [
+        "old row still present after update", "updated row does not show the requested content"]
+    assert w.verify(upd, pages_of(TXT_ROWS + [_row("TXT", "@", "v=spf1 mx -all", "a4" * 16)])) == [
+        "rows of this type and host: expected 3, found 4", "old row still present after update"]
+    assert w.verify(upd, pages_of(BASE + TXT_SIDE)) == [
+        "rows of this type and host: expected 3, found 2", "updated row does not show the requested content"]
+
+
+def test_verify_update_never_takes_a_neighbour_for_the_written_row():
+    upd = spf_update(content="MS=ms1")
+    assert w.verify(upd, pages_of(BASE + TXT_SIDE + [_row("TXT", "@", "other", "a4" * 16)])) == [
+        "updated row does not show the requested content"]
+
+
+def test_verify_update_reads_the_ttl_and_pending_mark_of_the_written_row_only():
+    upd = spf_update(content="v=spf1 mx -all", ttl="1 hour")
+    side = BASE + [TXT_SIDE[0], _row("TXT", "@", "site=1", "a2" * 16, pending=True)]
+    assert w.verify(upd, pages_of(side + [_row("TXT", "@", "v=spf1 mx -all", "a4" * 16, ttl="1 hour")])) == []
+    assert w.verify(upd, pages_of(side + [_row("TXT", "@", "v=spf1 mx -all", "a4" * 16)])) == [
+        "ttl not shown as requested"]
+    assert w.verify(upd, pages_of(side + [_row("TXT", "@", "v=spf1 mx -all", "a4" * 16, ttl="1 hour",
+                                                pending=True)])) == [
+        "matching row is pending (queued or revoked, not published)"]
+
+
+@pytest.mark.parametrize("host", ["_dmarc", "_dmarc.sub"])
+def test_a_txt_add_at_dmarc_may_come_back_as_the_panels_dmarc_type(host):
+    add = plan("add", BASE_ROWS, type_="TXT", host=host, content="v=DMARC1; p=none;")
+    for shown in ("DMARC", "TXT"):
+        assert w.verify(add, pages_of(BASE + [_row(shown, host, "v=DMARC1; p=none;", "h9")])) == []
+    assert w.verify(add, pages_of(BASE + [_row("CAA", host, "v=DMARC1; p=none;", "h9")])) == [
+        "new row has another type"]
+
+
+def test_a_txt_row_elsewhere_must_come_back_as_txt():
+    add = plan("add", BASE_ROWS, type_="TXT", host="www2", content="v=DMARC1; p=none;")
+    assert w.verify(add, pages_of(BASE + [_row("DMARC", "www2", "v=DMARC1; p=none;", "h9")])) == [
+        "new row has another type"]
+
+
+def test_a_txt_add_at_dmarc_lists_the_dmarc_row_that_is_there():
+    rows = BASE_ROWS + [_dict("DMARC", "_dmarc", "v=DMARC1; p=none;", "hd")]
+    assert [r["hash"] for r in plan("add", rows, type_="TXT", host="_dmarc", content="x")["before"]] == ["hd"]
+
+
+@pytest.mark.parametrize("panel, asked", [("DMARC", "TXT"), ("dkim", "TXT"), ("DYN", "A"), ("MX", "MX")])
+def test_dns_readback_asks_for_the_type_a_name_server_knows(monkeypatch, panel, asked):
+    calls = fake_dig(monkeypatch, stdout="x\n")
+    w.dns_readback("add", panel, "_dmarc", "x", DOMAIN, ["ns1.example.net"])
+    assert calls[0][-1] == asked
+
+
 def test_verify_delete_and_incomplete_reread():
     delete = plan("delete", BASE_ROWS, type_="CNAME", host="meet", expect="target.example.net.")
     assert w.verify(delete, pages_of(BASE_NO_MEET)) == []
