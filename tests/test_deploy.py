@@ -1,11 +1,14 @@
-"""Deploy-file tests: pure file reads and fakes. No docker, no ssh, no browser, no network."""
+"""Deploy-file tests: pure file reads and fakes. No docker, no ssh, no browser, no network but loopback."""
 from __future__ import annotations
 
+import http.server
 import importlib.util
 import json
 import re
+import socket
 import subprocess
 import sys
+import threading
 import types
 from pathlib import Path
 
@@ -91,6 +94,41 @@ def test_compose_has_a_secretless_healthcheck_and_capped_logs():
     assert hc["test"][0] == "CMD" and "8768" in hc["test"][-1]
     assert svc["logging"] == {"driver": "json-file", "options": {"max-size": "10m", "max-file": "3", "compress": "true"}}
     assert svc["environment"]["ZONEEDIT_LOG_SWITCH"] == "/tmp/log-switch"   # a path the container can write
+
+
+def test_the_healthcheck_is_healthy_only_on_a_405():
+    """Runs the compose healthcheck as Docker would, against a stand-in on another port: healthy is exit 0."""
+    check = yaml.safe_load(COMPOSE.read_text())["services"]["zoneedit-mcp"]["healthcheck"]["test"]
+    assert check[:-1] == ["CMD", "python", "-c"]
+
+    def healthy(port: int) -> bool:
+        code, hits = re.subn(r"http://127\.0\.0\.1:8768/mcp", f"http://127.0.0.1:{port}/mcp", check[-1])
+        assert hits == 1
+        return subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=10).returncode == 0
+
+    class Answer(http.server.BaseHTTPRequestHandler):
+        code = 405
+
+        def do_GET(self):
+            self.send_response(self.code)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Answer) as srv:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            assert healthy(srv.server_address[1])
+            for Answer.code in (200, 401, 404, 500):
+                assert not healthy(srv.server_address[1]), Answer.code
+        finally:
+            srv.shutdown()
+    with socket.create_server(("127.0.0.1", 0)) as mute:   # takes the connection and never answers
+        assert not healthy(mute.getsockname()[1])
+        port = mute.getsockname()[1]
+    assert not healthy(port)                               # and now the port is closed
 
 
 def test_site_example_admin_deploy_dir_is_the_compose_directory():

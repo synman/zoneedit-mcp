@@ -172,7 +172,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q   # python3 must be 3.11 or newer
 The tests use the synthetic pages in `tests/fixtures/` (invented data on example.com, written for the tests) and fake runners. They need no network and
 no vault. Three files start a real Chrome (channel `chrome`, headless, every request aborted except the
 synthetic pages): `tests/test_clickpaths.py`, `tests/test_schema_dom.py` and `tests/test_dynamic_writes_dom.py`.
-They skip themselves when Chrome cannot launch in three tries. The suite runs in parallel by default on at most 4 workers (`-n auto --maxprocesses 4 --dist worksteal` in `pyproject.toml`, needs `pytest-xdist` and `pytest-timeout`, both in the `test` extra). A test that hangs fails after 120 seconds. The full run takes about 17 seconds that way, and about 49 seconds with `-n 0` (659 passed, 1 xfailed, measured 2026-12-29 in parallel). For the fast offline run add
+They skip themselves when Chrome cannot launch in three tries. The suite runs in parallel by default on at most 4 workers (`-n auto --maxprocesses 4 --dist worksteal` in `pyproject.toml`, needs `pytest-xdist` and `pytest-timeout`, both in the `test` extra). A test that hangs fails after 120 seconds. The full run takes about 17 seconds that way, and about 49 seconds with `-n 0` (660 passed, 1 xfailed, measured 2026-12-30 in parallel). For the fast offline run add
 `--ignore=tests/test_clickpaths.py --ignore=tests/test_schema_dom.py --ignore=tests/test_dynamic_writes_dom.py`
 (542 tests, about 11 seconds, measured 2026-12-24).
 

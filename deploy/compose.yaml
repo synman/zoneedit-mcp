@@ -39,7 +39,8 @@ services:
     ports:
       - "127.0.0.1:8768:8768"
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8768), 5).close()"]
+      # A bare GET must answer 405, the live signal of the MCP mount (deploy/verify_endpoint.py). An open port alone is no sign of life.
+      test: ["CMD", "python", "-c", "import sys, urllib.request as r, urllib.error as e\ntry:\n    r.urlopen('http://127.0.0.1:8768/mcp', timeout=3)\nexcept e.HTTPError as x:\n    sys.exit(x.code != 405)\nsys.exit(1)"]
       interval: 30s
       timeout: 5s
       retries: 3
